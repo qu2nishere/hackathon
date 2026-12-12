@@ -604,7 +604,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 | 422 | `VALIDATION_ERROR` | Sai schema (FastAPI mặc định) |
 | 429 | `RATE_LIMITED` | Vượt 60 request/phút/IP |
 | 500 | `INTERNAL_ERROR` | Lỗi không mong muốn |
-| 503 | `MODEL_NOT_READY` | Model chưa nạp xong |
+| 503 | `MODEL_NOT_READY` | (Dự phòng, hiện không dùng.) Khi chưa có model văn bản, `/v1/analyze` vẫn trả 200 ở chế độ rules-only: `model_version = "rules-only"`, `text_analysis = null` |
 
 Định dạng lỗi: `{ "error": { "code": "EMPTY_INPUT", "message": "…" } }`.
 
@@ -707,6 +707,7 @@ risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 -
 - Ngưỡng mức: `< 0.40 safe`, `0.40–0.74 suspicious`, `≥ 0.75 dangerous`. **Các ngưỡng/trọng số phải được tinh chỉnh lại trên tập validation** và ghi lại trong `MODEL_CARD.md`.
 - `category`: ưu tiên category của text model nếu `category_confidence ≥ 0.5`; nếu không, lấy theo luật mạnh nhất; nếu chỉ có link xấu → `phishing_account`.
 - `reasons`: sắp xếp theo `weight` giảm dần, tối đa 5. `advice` chọn theo `category`.
+- **Chế độ rules-only** (server chưa có model văn bản): `p_text = 0`, trọng số luật tăng từ 0.5 lên **1.0**, ngưỡng `suspicious` hạ xuống **0.30**. Luật một mình chỉ đẩy tới mức `suspicious`; `dangerous` vẫn cần link xấu (hoặc model). Kiểm chứng bằng `server/tests/test_rules_only.py` trên 10 tin demo.
 
 ### 8.8. Cấu hình (`.env.example`)
 ```
@@ -1033,6 +1034,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
+| 12/12/2026 | 1.2 | — | Server chạy chế độ rules-only khi chưa có model (không trả 503 nữa); thêm golden test chạy với model thật |
 | 12/12/2026 | 1.1 | — | Đồng bộ với `document/codebase.md`: WXT, `prefilter_score`, token che thực thể, trọng số fusion, mã lý do/mã lỗi mới, cột `group_id` |
 
 ---

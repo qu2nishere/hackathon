@@ -59,7 +59,7 @@ if !FAILCOUNT! gtr 0 (
 echo ==============================
 call npx -y skills list
 echo.
-echo Nho commit .agents\skills va skills-lock.json de ca nhom dung chung.
+echo Skill chi cai tren may nay (da nam trong .gitignore). Dong doi tu chay script nay tren may cua ho.
 pause
 if !FAILCOUNT! gtr 0 exit /b 1
 exit /b 0

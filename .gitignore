@@ -1,6 +1,8 @@
-# Agent skills (local only)
+# Agent skills (local only — mỗi người tự cài bằng agent/hackathon.sh hoặc .bat)
 .agents/skills/
+.claude/skills/
 skills-lock.json
+.superpowers/
 
 # OS / editor
 .DS_Store
@@ -15,6 +17,8 @@ extension/.output/
 extension/.wxt/
 extension/stats.html
 *.zip
+*.tgz
+*.tar.gz
 
 # Python
 __pycache__/

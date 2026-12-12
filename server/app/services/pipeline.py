@@ -15,6 +15,7 @@ from app.services.resources import Resources
 from app.services.rules import RuleHit, evaluate_rules
 
 log = logging.getLogger("scamshield.analyze")
+RULES_ONLY_VERSION = "rules-only"
 MIN_OCR_TEXT = 10
 
 
@@ -44,9 +45,11 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     request_id = str(uuid.uuid4())
     text = req.text.strip()
     images = [decode_image(i) for i in req.images]
+    model_ready = res.classifier.ready
+    model_version = res.classifier.version if model_ready else RULES_ONLY_VERSION
 
     async def text_task():
-        return await run_in_threadpool(res.classifier.predict, text) if text else None
+        return await run_in_threadpool(res.classifier.predict, text) if text and model_ready else None
 
     text_result, url_results, *image_results = await asyncio.gather(
         text_task(),
@@ -64,7 +67,7 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     if qr_urls:
         url_results += await res.url_checker.check_many([u for u in qr_urls if u not in req.links])
 
-    fused = fuse(text_result, image_analyses, url_results, rule_hits)
+    fused = fuse(text_result, image_analyses, url_results, rule_hits, rules_only=not model_ready)
     ms = int((time.perf_counter() - t0) * 1000)
 
     # Log KHÔNG chứa nội dung tin nhắn / URL đầy đủ
@@ -72,7 +75,7 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
         "request_id": request_id, "platform": req.platform, "has_text": bool(text),
         "n_links": len(req.links), "n_images": len(images), "risk_level": fused.risk_level,
         "risk_score": fused.risk_score, "domains": sorted({u.domain for u in url_results}),
-        "model_version": res.classifier.version, "processing_ms": ms,
+        "model_version": model_version, "processing_ms": ms,
     }))
 
     return AnalyzeResponse(
@@ -89,6 +92,6 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
         ) if text_result else None,
         url_analysis=url_results,
         image_analysis=image_analyses,
-        model_version=res.classifier.version,
+        model_version=model_version,
         processing_ms=ms,
     )

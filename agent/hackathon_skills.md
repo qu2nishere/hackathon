@@ -15,7 +15,7 @@ Bộ skill dùng cho dự án: Chrome Extension (WXT + TypeScript + React) → S
 
 > Mỗi vai trò chỉ dùng **1 skill**. Riêng chuỗi Superpowers phải cài đủ bộ vì các skill gọi lẫn nhau.
 >
-> ✅ **Đã kiểm thử 12/12/2026** trên repo sạch: 19/19 skill cài thành công, 19/19 được liên kết vào `.claude/skills`, không thiếu file tham chiếu, các script đi kèm chạy được, dựng lại từ `skills-lock.json` cho kết quả giống hệt.
+> ✅ **Đã kiểm thử 12/12/2026** trên repo sạch: 19/19 skill cài thành công, 19/19 được liên kết vào `.claude/skills`, không thiếu file tham chiếu, các script đi kèm chạy được.
 
 ---
 
@@ -49,7 +49,7 @@ graph TD
 
 ## 🚀 1. Cài Đặt
 
-> Chạy trong thư mục gốc repo, **không dùng cờ `-g`**. Commit `.agents/skills` và `skills-lock.json` để cả nhóm dùng chung.
+> Chạy trong thư mục gốc repo, **không dùng cờ `-g`**. Skill chỉ cài trên máy mỗi người: `.agents/skills/`, `.claude/skills/` và `skills-lock.json` đã nằm trong `.gitignore`. **Mỗi thành viên tự chạy script** sau khi clone repo.
 
 ### Cài nhanh bằng script (cần Node.js 18+)
 | Hệ điều hành | Chỉ skill bắt buộc | Bắt buộc + tùy chọn |
@@ -59,7 +59,7 @@ graph TD
 
 Script tự chuyển về thư mục gốc repo, cài lần lượt từng skill, báo skill nào lỗi ở cuối. Muốn cài tay thì dùng các lệnh bên dưới.
 
-> Thêm `.superpowers/` vào `.gitignore`: `executing-plans` lưu sổ tiến độ (ledger) của từng plan ở đó.
+> `.superpowers/` (sổ tiến độ của `executing-plans`) đã nằm trong `.gitignore`.
 
 ### 1A. Bắt buộc ⭐ (13 skill)
 ```bash
@@ -94,7 +94,6 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 ```
 
 ### 1C. Lệnh quản lý
-- **Đồng đội clone repo về (đã có `skills-lock.json`):** `npx skills install -y` — dựng lại đúng bộ skill, không cần chạy script
 - Xem trước: `npx skills add <owner/repo> --list`
 - Danh sách đã cài: `npx skills list`
 - Cập nhật: `npx skills update`
