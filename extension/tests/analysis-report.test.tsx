@@ -58,37 +58,45 @@ const render = async (r: AnalyzeResponse, cached = false) => act(async () => {
   }));
 });
 
-it('shows the three reports: message text, each image, links with their source', async () => {
+it('shows plain-language sections for text, images, and links while hiding developer jargon', async () => {
   await render(result);
   const text = host.textContent ?? '';
-  expect(text).toContain('1. Nội dung tin nhắn');
-  expect(text).toContain('Khả năng lừa đảo theo mô hình82%');
-  expect(text).toContain('Chị xem giúp em, đăng ký tại urltoken');
-  expect(text).toContain('2. Hình ảnh (2)');
-  const img0 = host.querySelector('[data-testid="image-report-0"]')!.textContent;
-  expect(img0).toContain('Chữ trong ảnh → mô hình91%');
-  expect(img0).toContain('Ảnh do AI tạo (CLIP)88% · Có dấu hiệu');
+  expect(text).toContain('Nội dung tin nhắn');
+  expect(text).toContain('Nội dung giống tin nhắn lừa đảo tuyển dụng giả');
+  expect(text).toContain('Hình ảnh đi kèm');
+  expect(text).toContain('Đường link tìm thấy');
+
+  // Developer terms and internal debug artifacts must never be shown to everyday users.
+  expect(text).not.toContain('viSoBERT');
+  expect(text).not.toContain('CLIP');
+  expect(text).not.toContain('urltoken');
+  expect(text).not.toContain('Chưa có mô hình');
+  expect(text).not.toContain('Server chưa bật đọc chữ trong ảnh (OCR)');
+
+  const img0 = host.querySelector('[data-testid="image-report-0"]')!.textContent ?? '';
+  expect(img0).toContain('Ảnh 1');
+  expect(img0).toContain('Ảnh có dấu hiệu được tạo bằng AI');
   expect(img0).toContain('TUYỂN CTV nạp 500k');
-  const img1 = host.querySelector('[data-testid="image-report-1"]')!.textContent;
-  expect(img1).toContain('Server chưa bật đọc chữ trong ảnh (OCR)');
-  expect(img1).toContain('Chưa có mô hình');
+
+  const img1 = host.querySelector('[data-testid="image-report-1"]')!.textContent ?? '';
+  expect(img1).toContain('Chưa phát hiện dấu hiệu lừa đảo trong hình ảnh này');
   expect(host.querySelector<HTMLImageElement>('img[alt="Ảnh 1"]')!.src).toBe('data:image/jpeg;base64,AAAA');
-  expect(text).toContain('3. Đường link (2)');
-  const links = [...host.querySelectorAll('[data-testid="link-report"]')].map(n => n.textContent);
+
+  const links = [...host.querySelectorAll('[data-testid="link-report"]')].map((n) => n.textContent ?? '');
   expect(links[0]).toContain('ctv-online.top'); // riskiest first
-  expect(links[0]).toContain('Tìm thấy ởẢnh 1');
-  expect(links[0]).toContain('Tuổi tên miền5 ngày');
-  expect(links[1]).toContain('Tìm thấy ởTin nhắn');
+  expect(links[0]).toContain('Trong ảnh 1');
+  expect(links[0]).toContain('5 ngày');
+  expect(links[1]).toContain('Trong tin nhắn');
 });
 
-it('explains a skipped model and renders server text as text, not HTML', async () => {
+it('explains link-only messages cleanly and renders server text as text, not HTML', async () => {
   await render({
     ...result, image_reports: [], link_report: [],
     text_report: { ...result.text_report!, model_used: false, scam_probability: null,
-      skipped_reason: 'Tin nhắn chỉ có link', model_input: '<img src=x onerror=alert(1)>' },
+      skipped_reason: 'Tin nhắn chỉ có link', flagged_excerpt: '<img src=x onerror=alert(1)>' },
   }, true);
-  expect(host.textContent).toContain('Tin nhắn chỉ có link');
-  expect(host.textContent).toContain('Kết quả lấy lại từ lần kiểm tra trước');
+  expect(host.textContent).toContain('Tin nhắn này chỉ chứa đường link');
+  expect(host.textContent).toContain('Kết quả được lấy lại từ lần kiểm tra trước');
   expect(host.querySelector('img[src="x"]')).toBeNull();
 });
 
@@ -97,43 +105,45 @@ it('renders nothing for an older server without reports', async () => {
   expect(host.querySelector('[data-testid="analysis-report"]')).toBeNull();
 });
 
-it('renders a real server response (contract: server/app/schemas.py <-> lib/types.ts)', async () => {
+it('renders a real server response (contract: server/app/schemas.py <-> lib/types.ts) without developer jargon', async () => {
   // Saved from POST /v1/analyze: message with a link + one image whose OCR text has an evasive link
   const fixture = (await import('./fixtures/analyze-response.json')).default as unknown as AnalyzeResponse;
   await render(fixture);
   const text = host.textContent ?? '';
-  expect(text).toContain('truy cập ngay vào: urltoken');
-  expect(text).toContain('đăng ký tại urltoken');
-  expect(text).toContain('Ảnh do AI tạo (CLIP)86% · Có dấu hiệu');
-  const links = [...host.querySelectorAll('[data-testid="link-report"]')].map(n => n.textContent ?? '');
-  expect(links.some(l => l.includes('viec-lam-them.xyz') && l.includes('Tin nhắn'))).toBe(true);
-  expect(links.some(l => l.includes('ctv-viec-nhe.top') && l.includes('Ảnh 1'))).toBe(true);
-  expect(links.every(l => l.includes('Chưa xác minh') && !l.includes('An toàn'))).toBe(true);
+  expect(text).not.toContain('urltoken');
+  expect(text).not.toContain('CLIP');
+  expect(text).not.toContain('viSoBERT');
+  expect(text).toContain('Ảnh có dấu hiệu được tạo bằng AI');
+  const links = [...host.querySelectorAll('[data-testid="link-report"]')].map((n) => n.textContent ?? '');
+  expect(links.some((l) => l.includes('viec-lam-them.xyz') && l.includes('Trong tin nhắn'))).toBe(true);
+  expect(links.some((l) => l.includes('ctv-viec-nhe.top') && l.includes('Trong ảnh 1'))).toBe(true);
+  expect(links.every((l) => l.includes('Chưa xác minh') && !l.includes('An toàn'))).toBe(true);
 });
 
-it('shows the piece of a long chat that scored highest', async () => {
+it('shows the most suspicious excerpt in a long chat with humanized link placeholder', async () => {
   const base = result.text_report!;
   await render({ ...result, text_report: {
     ...base, windows: 19, flagged_excerpt: 'Chào bạn\nChúc mừng bạn trúng thưởng, nạp 50k tại urltoken',
   } });
   const box = host.querySelector('[data-testid="flagged-excerpt"]');
-  expect(box?.textContent).toContain('mô hình đọc riêng 19 đoạn');
-  expect(box?.textContent).toContain('nạp 50k tại urltoken');
+  expect(box?.textContent).toContain('Đoạn tin nhắn đáng chú ý nhất');
+  expect(box?.textContent).toContain('nạp 50k tại [đường link]');
+  expect(box?.textContent).not.toContain('urltoken');
   // a short message has no excerpt box
   await render(result);
   expect(host.querySelector('[data-testid="flagged-excerpt"]')).toBeNull();
 });
 
 it('labels an unknown site "Chưa xác minh" instead of "An toàn"', async () => {
-  const [known, , ] = result.link_report!;
+  const [known] = result.link_report!;
   const unknown = { ...known!, url: 'https://qua-tang-abc.xyz', final_url: 'https://qua-tang-abc.xyz', domain: 'qua-tang-abc.xyz',
     risk_score: 0.15, flags: ['SUSPICIOUS_TLD'], verified: false,
     reasons: [{ code: 'URL_SUSPICIOUS_TLD', message: "Đuôi tên miền của 'qua-tang-abc.xyz' thường bị dùng cho trang lừa đảo", weight: 0.13 }] };
   await render({ ...result, link_report: [{ ...known!, verified: true }, unknown] });
-  const cards = [...host.querySelectorAll('[data-testid="link-report"]')].map(n => n.textContent ?? '');
-  const u = cards.find(c => c.includes('qua-tang-abc.xyz'))!;
-  expect(u).toContain('Chưa xác minh · 15%');
+  const cards = [...host.querySelectorAll('[data-testid="link-report"]')].map((n) => n.textContent ?? '');
+  const u = cards.find((c) => c.includes('qua-tang-abc.xyz'))!;
+  expect(u).toContain('Chưa xác minh');
   expect(u).not.toContain('An toàn');
   expect(u).toContain('Đuôi tên miền');
-  expect(cards.find(c => c.includes('quanan.com'))).toContain('An toàn');
+  expect(cards.find((c) => c.includes('quanan.com'))).toContain('An toàn');
 });

@@ -29,7 +29,7 @@ let ctx: ContentScriptContext;
 beforeEach(() => {
   vi.useFakeTimers();
   history.pushState({}, '', '/');
-  document.body.innerHTML = `<div id="messageViewScroll"><div>${text('q0', 'Cac')}${['q1', 'q2', 'q3', 'q4', 'q5'].map(photo).join('')}</div></div>`;
+  document.body.innerHTML = `<div id="messageViewScroll"><div>${text('q0', 'Cac')}${['q1', 'q2', 'q3', 'q4'].map(photo).join('')}</div></div>`;
   ctx = new ContentScriptContext('content');
 });
 afterEach(() => {
@@ -42,24 +42,25 @@ it('sends only the 3 photos nearest the line; unticking one leaves the choice to
   await vi.advanceTimersByTimeAsync(400);
   const ids = () => handle.collected().map(m => m.id);
   expect(ids()).toEqual(['q0', 'q1', 'q2', 'q3']);
-  expect(handle.total()).toBe(6);
-  handle.toggle('q5'); // limit reached: cannot be ticked
+  expect(handle.total()).toBe(5);
+  handle.toggle('q4'); // limit reached: cannot be ticked
   expect(ids()).toEqual(['q0', 'q1', 'q2', 'q3']);
   handle.toggle('q2'); // untick a photo: nothing else gets ticked by itself
   await vi.advanceTimersByTimeAsync(400);
   expect(ids()).toEqual(['q0', 'q1', 'q3']);
-  handle.toggle('q5'); // a free slot: the user picks which photo
+  handle.toggle('q4'); // a free slot: the user picks which photo
   await vi.advanceTimersByTimeAsync(400);
-  expect(ids()).toEqual(['q0', 'q1', 'q3', 'q5']);
+  expect(ids()).toEqual(['q0', 'q1', 'q3', 'q4']);
   handle.toggle('q2'); // full again
-  expect(ids()).toEqual(['q0', 'q1', 'q3', 'q5']);
+  expect(ids()).toEqual(['q0', 'q1', 'q3', 'q4']);
 });
 
 it('a new photo arriving when 3 are chosen starts unticked', async () => {
   const handle = startObserver(adapter, ctx, { isActive: () => true });
   await vi.advanceTimersByTimeAsync(400);
-  document.querySelector('#messageViewScroll > div')!.insertAdjacentHTML('beforeend', photo('q6'));
+  document.querySelector('#messageViewScroll > div')!.insertAdjacentHTML('beforeend', photo('q5'));
   await vi.advanceTimersByTimeAsync(400);
-  expect(handle.total()).toBe(7);
-  expect(handle.collected().map(m => m.id)).toEqual(['q0', 'q1', 'q2', 'q3']);
+  // the 5 newest are q1 … q5; the 3 photos nearest the line stay chosen, the new one starts unticked
+  expect(handle.total()).toBe(5);
+  expect(handle.collected().map(m => m.id)).toEqual(['q1', 'q2', 'q3']);
 });

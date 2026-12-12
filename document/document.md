@@ -1,7 +1,7 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 2.4 — 12/12/2026
+> **Phiên bản tài liệu:** 2.4.2 — 13/12/2026
 > **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
@@ -392,7 +392,7 @@ export interface PlatformAdapter {
 - Nếu container chưa có (SPA chưa tải xong / người dùng đổi cuộc trò chuyện) → thử lại mỗi 1s, tối đa 30 lần; đồng thời lắng nghe thay đổi URL (`popstate`, patch `history.pushState`) để gắn lại observer.
 - **Debounce** 300 ms, gom các node mới rồi xử lý theo lô.
 - Đánh dấu phần tử đã xử lý bằng `el.dataset.scamshieldChecked = "1"` để không xử lý lại.
-- Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 50 tin gần nhất** (tránh gửi cả lịch sử). Vị trí bắt đầu được đánh dấu bằng vạch xanh lá và cố định; tin mới đến bên dưới vẫn được quét, tin cũ nạp thêm phía trên vạch thì bỏ qua.
+- Tiện ích nạp **tối đa 10 tin đến gần nhất**. Khi có tin mới vượt giới hạn, vạch xanh tự dịch xuống. Kéo vạch có thể thu hẹp vùng chọn hoặc mở rộng đến tối đa 10 tin đến. Mỗi lần kiểm tra, phần văn bản gồm tối đa 1.000 ký tự cuối của các tin đã chọn (tính cả dấu xuống dòng), kèm tối đa 3 ảnh.
 - Bỏ qua tin `isIncoming === false` (trừ khi bật cài đặt "Quét cả tin của tôi" — mặc định tắt).
 
 ### 6.6. Điều kiện gửi (không dựa trên nội dung)
@@ -404,7 +404,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 | Tin rỗng: không có chữ, không có link, không có ảnh (sticker, emoji động…) | Không có gì để phân tích |
 | Tin đã gửi rồi (trùng hash trong cache) | Tránh gửi lặp |
 | Nền tảng bị tắt, extension bị tắt, hoặc chưa đồng ý quyền riêng tư | Người dùng kiểm soát |
-| Tin cũ hơn 50 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
+| Tin nằm ngoài 10 tin đến gần nhất | Không gửi cả lịch sử |
 
 - Văn bản được gửi **nguyên gốc**: client không bỏ dấu, không chuẩn hoá, không xoá ký tự lạ. Server cần thấy đúng những gì kẻ lừa đảo gửi để chống lách (mục 8.3).
 - Client **không** hiển thị kết luận nào khi chưa có phản hồi từ server (chỉ "Đang kiểm tra…" hoặc "Chưa kiểm tra được").
@@ -418,7 +418,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ### 6.8. Trích xuất ảnh (`extract/images.ts`)
 - Lấy `img` trong bong bóng có kích thước hiển thị ≥ 80×80 px (bỏ qua avatar, emoji, sticker).
 - Chuyển sang base64 JPEG: vẽ lên `OffscreenCanvas`/`canvas`, **resize cạnh dài tối đa 1280px**, quality 0.8. Nếu canvas bị "tainted" do CORS → gửi `src` để service worker tự fetch (cần host permission) hoặc bỏ qua và ghi `unknown`.
-- Tối đa 3 ảnh/tin, mỗi ảnh ≤ 1.5 MB sau nén.
+- Tối đa 3 ảnh cho cả lần kiểm tra, mỗi ảnh ≤ 1.5 MB sau nén.
 
 ### 6.9. Giao tiếp content script ↔ service worker
 ```ts
@@ -514,7 +514,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ```
 Ràng buộc:
 - `platform`: `zalo` | `messenger` | `instagram` | `discord` | `unknown` (mặc định `unknown`). Từ v2.4 không còn `telegram`: gửi giá trị này nhận lỗi 422.
-- `text`: 0–5000 ký tự (cắt bớt phía client nếu dài hơn).
+- `text`: API nhận 0–5000 ký tự. Extension gửi tối đa 1.000 ký tự cuối của cả đoạn chat, tính theo điểm mã Unicode.
 - `text`: văn bản **gốc**, client không chuẩn hoá.
 - `links`: 0–5 phần tử, **chỉ** là `href` của thẻ `<a>`. Server tự trích thêm link từ `text` và gộp với danh sách này (tối đa 10 link sau khi gộp).
 - `images`: 0–3 phần tử, mỗi ảnh ≤ 2 MB base64.
@@ -1101,7 +1101,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | Báo nhầm nhiều (false positive) | Trung bình | Hard negatives trong dữ liệu; ưu tiên Precision; ngưỡng tinh chỉnh trên val |
 | Server miễn phí chậm/ngủ | Trung bình | ONNX INT8, OCR lazy load, gọi `/health` trước demo, chạy server local dự phòng |
 | OCR tiếng Việt chậm trên CPU | Trung bình | Resize ảnh, giới hạn 3 ảnh, OCR lazy load, cache theo hash |
-| Server quá tải vì client gửi mọi tin | Trung bình | Cache theo hash ở cả client và server, hàng đợi 3 request ở client, rate limit 300/phút, chỉ quét 20 tin gần nhất khi mở chat |
+| Server quá tải vì client gửi mọi tin | Trung bình | Cache theo hash ở cả client và server, hàng đợi 3 request ở client, rate limit 300/phút, chỉ nạp tối đa 10 tin đến gần nhất |
 | Kẻ lừa đảo lách luật bằng ký tự đặc biệt | Trung bình | Chuẩn hoá chống lách ở server (mục 8.3) + `test_evasion.py`; bổ sung bảng confusables khi gặp ca mới |
 | Ảnh bị chặn CORS khi chuyển base64 | Trung bình | Fetch qua service worker với host permission CDN; nếu không được thì bỏ qua ảnh |
 | Vấn đề pháp lý/quyền riêng tư | Trung bình → Cao (vì gửi mọi tin) | Màn đồng ý nói rõ mọi tin được gửi, không lưu trữ, không gửi định danh, HTTPS bắt buộc |
@@ -1123,6 +1123,8 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 ## 18. Nhật ký thay đổi
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
+| 13/12/2026 | 2.4.2 | Codex | Extension nâng giới hạn văn bản lên 1.000 ký tự cho cả lần kiểm tra. Giữ nguyên 10 tin đến, 3 ảnh và hợp đồng API. |
+| 13/12/2026 | 2.4.1 | Codex | Extension giới hạn 10 tin đến, 300 ký tự cuối và 3 ảnh mỗi lần kiểm tra. Giữ nguyên hợp đồng API. |
 | 12/12/2026 | 2.4 | Claude (cho A) | **Thay Telegram bằng Instagram.** API mục 7.1: giá trị `platform` là `zalo`, `messenger`, `instagram`, `discord`, `unknown` (bỏ `telegram`; gửi `telegram` nhận 422). Extension: adapter Instagram Direct (đọc theo `data-pagelet` và `role`), quyền `www.instagram.com` + `*.cdninstagram.com`, xoá adapter/test Telegram; cấu hình cũ có `telegram` được tự bỏ, Instagram bật mặc định. Danh sách tên miền (`ten_mien_tin_nhiem.csv`, `brand_domains.json`) vẫn giữ Telegram vì link Telegram vẫn xuất hiện trong tin lừa đảo. |
 | 12/12/2026 | 2.3 | Claude (cho A) | API mục 7.1: `text_report` thêm `flagged_excerpt`, `windows`; `link_report[]` thêm `verified`, `reasons` gồm cả tín hiệu yếu. Server chấm đoạn chat dài theo từng tin và từng nhóm 3 tin (`server/app/services/text_windows.py`), tối đa 20 nhóm + 40 tin mới nhất. Extension hiện "Đoạn đáng chú ý nhất" và nhãn "Chưa xác minh" cho link lạ; cache không lưu `flagged_excerpt`. |
 | 12/12/2026 | 2.2 | Claude (cho A) | API mục 7.1: thêm 3 báo cáo `text_report`, `image_reports`, `link_report` (trường cũ giữ nguyên), `ai_image_model_version`; `/health` thêm `ai_image_loaded`. Server: link → `urltoken` trước mô hình (cả link viết né), CLIP nhận diện ảnh do AI tạo, nguồn gốc link. Extension: hiển thị 3 báo cáo, chờ lâu hơn khi có ảnh (8 s + 12 s/ảnh, không thử lại khi hết giờ), cache không lưu nội dung. `run_server --ocr`. Bỏ cơ chế "link giả mạo thì bỏ qua model/OCR": link luôn được bóc ra thành `urltoken`, mô hình và OCR luôn chạy. |

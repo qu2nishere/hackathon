@@ -1,4 +1,5 @@
 import { extractLinks } from '@/content/extract/links';
+import { SCAN_LINE_HOST_CLASS } from '@/content/ui/scanStartLine';
 import { buildMessage, cleanText, collect, collectImages } from './utils';
 import type { PlatformAdapter } from './types';
 
@@ -52,7 +53,8 @@ function isIncoming(article: HTMLElement): boolean {
   const group = article.closest(SELECTORS.group);
   if (!group) return false; // unknown layout: never assume it is the other side
   for (let cur: Element | null = article; cur && cur !== group; cur = cur.parentElement) {
-    const slot = cur.previousElementSibling;
+    let slot = cur.previousElementSibling;
+    while (slot && slot.classList.contains(SCAN_LINE_HOST_CLASS)) slot = slot.previousElementSibling;
     if (!slot) continue;
     if (!slot.textContent?.trim() || slot.querySelector('a[role="link"] img')) return true;
   }
@@ -64,6 +66,11 @@ export const instagramAdapter: PlatformAdapter = {
   matches: (loc) =>
     (loc.hostname === 'instagram.com' || loc.hostname.endsWith('.instagram.com')) && loc.pathname.startsWith('/direct'),
   getMessageContainer: () => document.querySelector<HTMLElement>(SELECTORS.container),
+  getConversationKey() {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    const header = document.querySelector('[data-pagelet="IGDInboxHeaderOffMsys"] h2')?.textContent?.trim() ?? '';
+    return header ? `${path}|${header}` : path || null;
+  },
   findMessageElements: (root) => collect(root, SELECTORS.message),
   parse(article) {
     const images = collectImages(article, SELECTORS.image, SELECTORS.noise);

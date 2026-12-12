@@ -1,3 +1,4 @@
+import { INITIAL_SCAN_LIMIT } from '@/lib/constants';
 export const SCAN_LINE_HOST_CLASS = 'scamshield-scan-line-host';
 
 const LINE_HEIGHT_PX = 30;
@@ -108,33 +109,65 @@ const OVERLAY_CSS = `
   box-shadow: 0 2px 10px rgba(22, 163, 74, 0.4);
   white-space: nowrap;
 }
+.ghost.clamped .line {
+  border-top-color: #d97706;
+}
+.ghost.clamped .label {
+  background: #d97706;
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.35);
+}
 `;
 
 export interface ScanStartLineCallbacks {
   /** User dropped the line at this viewport Y: the new start is the first message below it. */
   onDrop(clientY: number): void;
+  /** Optional upper Y limit (viewport px) of the 10-message window, so dragging above it shows a clear hint. */
+  getMinDropY?(): number | null;
 }
 
-/** Walk up from the anchor to the row that spans (almost) the whole chat width. */
+function isHorizontalLayout(el: Element): boolean {
+  const cs = getComputedStyle(el);
+  if (cs.display === 'flex' || cs.display === 'inline-flex') {
+    return cs.flexDirection !== 'column' && cs.flexDirection !== 'column-reverse';
+  }
+  if (cs.display === 'grid' || cs.display === 'inline-grid') {
+    const cols = cs.gridTemplateColumns.trim();
+    return Boolean(cols && cols !== 'none' && cols.split(/\s+/).length > 1);
+  }
+  return cs.display === 'inline' || cs.display === 'inline-block' || cs.display === 'table-row';
+}
+
+/**
+ * Walk up from the anchor to the full-width row living inside a vertical-stacking parent.
+ * Never stop inside a horizontal flex/grid row (e.g. Instagram's `[avatar, bubbleColumn]` flex-row),
+ * otherwise inserting the 100%-wide scan line as a sibling squishes the message bubble horizontally.
+ */
 export function findFullWidthRow(anchor: HTMLElement, container: HTMLElement): HTMLElement {
   const cWidth = container.getBoundingClientRect().width;
   let best = anchor;
   let cur: HTMLElement | null = anchor;
-  while (cWidth > 0 && cur && cur !== container) {
-    best = cur;
-    if (cur.getBoundingClientRect().width >= cWidth * 0.78) return cur;
-    cur = cur.parentElement;
+  while (cur && cur !== container) {
+    const parent: HTMLElement | null = cur.parentElement;
+    if (!parent || !isHorizontalLayout(parent)) {
+      best = cur;
+      if (cWidth <= 0 || cur.getBoundingClientRect().width >= cWidth * 0.78) return cur;
+    }
+    cur = parent;
   }
   return best;
 }
 
-/** Nearest ancestor that really scrolls vertically (Messenger's scroller can sit inside role="grid"). */
+/** Nearest ancestor that really scrolls vertically (skip tiny inner wrappers with subpixel overflow). */
 function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let fallback: HTMLElement | null = null;
   for (let cur: HTMLElement | null = el.parentElement; cur; cur = cur.parentElement) {
     const { overflowY } = getComputedStyle(cur);
-    if (/(auto|scroll|overlay)/.test(overflowY) && cur.scrollHeight > cur.clientHeight + 1) return cur;
+    if (!/(auto|scroll|overlay)/.test(overflowY)) continue;
+    if (cur.scrollHeight <= cur.clientHeight + 1) continue;
+    if (cur.clientHeight >= 150 && cur.scrollHeight > cur.clientHeight + 4) return cur;
+    if (!fallback) fallback = cur;
   }
-  return null;
+  return fallback;
 }
 
 function isOpaque(color: string): boolean {
@@ -145,30 +178,23 @@ function isOpaque(color: string): boolean {
 }
 
 /**
- * Plain background colour of the chat behind `el`. Gradient layers are skipped: Messenger paints its theme
- * gradient behind the whole thread and masks it with opaque rows, so anything transparent shows the gradient.
+ * Background for the line's row: the colour of the message row it sits next to. Messenger's gradient themes
+ * paint the gradient behind the whole thread and cover it with opaque (white) rows; a see-through line between
+ * two rows shows a purple band. Rows that are see-through themselves (photo themes, Zalo, Instagram, Discord)
+ * give a see-through line. Only the row and its full-width wrappers are read, never ancestors of the list.
  */
-/**
- * Background for the line's row. Only needed over a gradient (Messenger themes paint rows white over one, so a
- * see-through line shows a stripe of gradient). Over a plain colour the line stays transparent: the nearest
- * opaque ancestor is not always what is visible (Zalo's list is white under a grey layer, giving a white box).
- */
-function lineBackground(el: HTMLElement | null): string {
-  for (let cur: Element | null = el; cur; cur = cur.parentElement) {
-    const cs = getComputedStyle(cur);
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') return surfaceColor(el);
-    if (isOpaque(cs.backgroundColor)) return 'transparent';
+export function rowMask(row: HTMLElement): string {
+  const width = row.getBoundingClientRect().width;
+  let cur: Element | undefined = row;
+  for (let depth = 0; cur && depth < 4; depth++) {
+    const bg = getComputedStyle(cur).backgroundColor;
+    if (isOpaque(bg)) return bg;
+    cur = [...cur.children].find((c) => {
+      const w = c.getBoundingClientRect().width;
+      return width === 0 ? true : w >= width * 0.9;
+    });
   }
   return 'transparent';
-}
-
-function surfaceColor(el: HTMLElement | null): string {
-  for (let cur: Element | null = el; cur; cur = cur.parentElement) {
-    const cs = getComputedStyle(cur);
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') continue;
-    if (isOpaque(cs.backgroundColor)) return cs.backgroundColor;
-  }
-  return '#ffffff';
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -207,6 +233,7 @@ export class ScanStartLine {
   private overlayHost: HTMLDivElement | null = null;
   private jumpBtn: HTMLButtonElement | null = null;
   private ghost: HTMLDivElement | null = null;
+  private ghostLabel: HTMLSpanElement | null = null;
   private container: HTMLElement | null = null;
   private scrollParent: HTMLElement | null = null;
   private lineVisible = true;
@@ -233,7 +260,57 @@ export class ScanStartLine {
     });
   };
 
+  /** Row the line belongs right above, and a watcher that puts the line back when the app moves nodes. */
+  private row: HTMLElement | null = null;
+  private rowWatch: MutationObserver | null = null;
+  private rowWatchParent: HTMLElement | null = null;
+  private placeRaf: number | null = null;
+
   constructor(private readonly callbacks: ScanStartLineCallbacks) {}
+
+  /**
+   * Put the line directly above its row and paint it with that row's mask. Chat apps (React) re-render the
+   * list and can slide other rows between the line and its row: the line then sits above the wrong message
+   * and, next to a gradient-theme outgoing row, shows the theme colour as a band.
+   */
+  private place() {
+    const host = this.host;
+    const row = this.row;
+    const parent = row?.parentElement;
+    if (!host || !row || !parent || this.dragging) return;
+    const reversed = getComputedStyle(parent).flexDirection === 'column-reverse';
+    const inPlace =
+      host.parentElement === parent && (reversed ? host.previousElementSibling === row : host.nextElementSibling === row);
+    if (inPlace) return;
+    parent.insertBefore(host, row);
+    // Lists laid out bottom-up (column-reverse) need the line after the row to appear above it.
+    if (reversed || (host.getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 1 && row.getBoundingClientRect().height > 0)) {
+      row.after(host);
+    }
+    host.style.setProperty('background', rowMask(row), 'important');
+  }
+
+  private watchRow(parent: HTMLElement) {
+    if (this.rowWatchParent === parent && this.rowWatch) return;
+    this.unwatchRow();
+    this.rowWatchParent = parent;
+    this.rowWatch = new MutationObserver(() => {
+      if (this.placeRaf !== null) return;
+      this.placeRaf = window.requestAnimationFrame(() => {
+        this.placeRaf = null;
+        if (this.host?.isConnected && this.row?.isConnected) this.place();
+      });
+    });
+    this.rowWatch.observe(parent, { childList: true });
+  }
+
+  private unwatchRow() {
+    this.rowWatch?.disconnect();
+    this.rowWatch = null;
+    this.rowWatchParent = null;
+    if (this.placeRaf !== null) window.cancelAnimationFrame(this.placeRaf);
+    this.placeRaf = null;
+  }
 
   show(anchor: HTMLElement, container: HTMLElement, count: number) {
     this.setContainer(container);
@@ -246,22 +323,24 @@ export class ScanStartLine {
       if (this.labelText) this.labelText.textContent = `ScamShield kiểm tra từ đây · ${count} tin`;
       return;
     }
-    const inPlace =
-      host.parentElement === parent && (host.nextElementSibling === row || host.previousElementSibling === row);
-    if (!inPlace) {
-      parent.insertBefore(host, row);
-      // Lists laid out bottom-up (column-reverse) need the line after the row to appear above it.
-      if (host.getBoundingClientRect().top > row.getBoundingClientRect().top) row.after(host);
-      host.style.setProperty('background', lineBackground(parent), 'important');
-    }
+    this.row = row;
+    this.place();
+    this.watchRow(parent);
     if (this.labelText) this.labelText.textContent = `ScamShield kiểm tra từ đây · ${count} tin`;
     this.updateJump();
+  }
+
+  /** Fast synchronous update of the selected message count without re-measuring or moving the line. */
+  setCount(count: number) {
+    if (this.labelText) this.labelText.textContent = `ScamShield kiểm tra từ đây · ${count} tin`;
   }
 
   /** Start row is not rendered right now (scrolled away): drop the line but keep the jump button. */
   detach() {
     if (this.dragging) return;
     if (this.host?.isConnected) this.trackLine(); // last known position before it disappears
+    this.unwatchRow();
+    this.row = null;
     this.host?.remove();
     this.updateJump();
   }
@@ -272,11 +351,14 @@ export class ScanStartLine {
     this.stopJump();
     if (this.scrollRaf !== null) window.cancelAnimationFrame(this.scrollRaf);
     this.scrollRaf = null;
+    this.unwatchRow();
+    this.row = null;
     this.host?.remove();
     this.overlayHost?.remove();
     this.overlayHost = null;
     this.jumpBtn = null;
     this.ghost = null;
+    this.ghostLabel = null;
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('scroll', this.onScroll, { capture: true });
     this.container = null;
@@ -360,7 +442,7 @@ export class ScanStartLine {
     host.dataset.scamshieldScanLine = 'start';
     // The host lives in the chat app's DOM, where its CSS can style it: Zalo paints the first child of
     // .chat-content as a white card. Inline !important beats the page's rules.
-    host.style.cssText = `display:block;width:100%;height:${LINE_HEIGHT_PX}px;flex:none;position:relative;z-index:1;${RESET_HOST_CSS}`;
+    host.style.cssText = `display:block;width:100%;height:${LINE_HEIGHT_PX}px;flex:none;align-self:stretch;position:relative;z-index:1;${RESET_HOST_CSS}`;
     const root = host.attachShadow({ mode: 'closed' });
     const inner = el('div', 'inner');
     const label = el('span', 'label');
@@ -387,18 +469,20 @@ export class ScanStartLine {
     const root = host.attachShadow({ mode: 'closed' });
     const jump = el('button', 'jump');
     jump.type = 'button';
-    jump.append(arrowUpIcon(), el('span', undefined, 'Về vạch xanh'));
+    jump.append(arrowUpIcon(), el('span', undefined, 'Về vạch kiểm tra'));
     jump.addEventListener('click', (e) => {
       e.stopPropagation();
       this.jumpToLine();
     });
     const ghost = el('div', 'ghost');
-    ghost.append(el('div', 'line'), el('span', 'label', 'Thả để kiểm tra từ đây'), el('div', 'line'));
+    const ghostLabel = el('span', 'label', 'Thả để kiểm tra từ đây');
+    ghost.append(el('div', 'line'), ghostLabel, el('div', 'line'));
     root.append(el('style', undefined, OVERLAY_CSS), jump, ghost);
     document.body.append(host);
     this.overlayHost = host;
     this.jumpBtn = jump;
     this.ghost = ghost;
+    this.ghostLabel = ghostLabel;
   }
 
   private updateJump() {
@@ -461,9 +545,14 @@ export class ScanStartLine {
   }
 
   private bindDrag(label: HTMLElement) {
+    label.draggable = false;
     const stop = (e: Event) => e.stopPropagation();
     label.addEventListener('click', stop);
     label.addEventListener('mousedown', stop);
+    label.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
     label.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -497,7 +586,11 @@ export class ScanStartLine {
       this.dragY = e.clientY;
       this.positionGhost();
     };
-    const onUp = (e: PointerEvent) => { if (e.pointerId === pointerId) done(true); };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      this.dragY = e.clientY;
+      done(true);
+    };
     const onCancel = (e: PointerEvent) => { if (e.pointerId === pointerId) done(false); };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') done(false); };
     const onBlur = () => done(false);
@@ -552,6 +645,14 @@ export class ScanStartLine {
     const v = this.viewRect();
     if (!g || !v) return;
     const y = Math.max(v.top + 8, Math.min(v.bottom - 8, this.dragY));
+    const minDropY = this.callbacks.getMinDropY?.() ?? null;
+    const clamped = minDropY !== null && this.dragY < minDropY;
+    g.classList.toggle('clamped', clamped);
+    if (this.ghostLabel) {
+      this.ghostLabel.textContent = clamped
+        ? `Tối đa ${INITIAL_SCAN_LIMIT} tin gần nhất · dùng "Tùy chọn" cho tin cũ hơn`
+        : 'Thả để kiểm tra từ đây';
+    }
     g.style.left = `${Math.round(v.left)}px`;
     g.style.width = `${Math.round(v.width)}px`;
     g.style.top = `${Math.round(y)}px`;

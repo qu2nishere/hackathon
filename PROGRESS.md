@@ -67,3 +67,11 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - 12/12/2026 — Codex kiểm thử bằng DOM mô phỏng cho Telegram K/A, Discord và Messenger. Chưa kiểm tra trên trang thật. Discord mặc định bỏ qua tin khi không xác định được tài khoản hoặc tác giả. Cần kiểm tra tên hiển thị và biệt danh trên từng máy chủ Discord.
 - Nạp extension/dist trong Chrome, chạy server cùng phiên bản, xác nhận lại quyền, bật bảo vệ trong Side Panel. Kiểm tra tin ngắn, link dạng chữ, ảnh tải muộn, tin của mình, đổi cuộc trò chuyện, rút quyền và mất kết nối.
 - Chưa có model: `/health` báo `model_loaded: false`, `/v1/analyze` trả `model_version: "rules-only"`. Ở chế độ này tin lừa đảo chỉ có chữ chỉ lên tới "Đáng ngờ".
+
+### Bàn giao 13/12/2026 — Giới hạn mỗi lần kiểm tra
+- Extension giữ tối đa 10 tin đến gần nhất, kể cả khi có thêm tin hoặc kéo vạch xanh. Tin tự gửi không chiếm chỗ. Giữ tối đa 300 ký tự cuối của đoạn đã chọn, tính cả dấu xuống dòng theo điểm mã Unicode. Side Panel thông báo nếu đã cắt văn bản. Tối đa 3 ảnh cho cả lần gửi. API server giữ nguyên.
+- Vitest đạt 73/73, TypeScript và build Chrome MV3 đạt. Extension chưa có lệnh lint riêng. Chưa kiểm tra trên web chat thật. Bản mới ở `extension/dist`.
+
+### Bàn giao 13/12/2026 — Nâng giới hạn văn bản
+- Extension giữ tối đa 1.000 ký tự Unicode cuối của cả đoạn đã chọn, tính cả dấu xuống dòng. Giữ nguyên 10 tin đến, 3 ảnh và API server. Side Panel hiện bộ đếm từ 800 ký tự và báo khi đoạn chat bị cắt.
+- Vitest đạt 74/74, TypeScript và build Chrome MV3 đạt. Chưa thử trên trang chat thật. Extension chưa cấu hình lint riêng.

@@ -149,6 +149,12 @@ function createMessengerAdapter(platform: 'messenger', matches: PlatformAdapter[
     platform,
     matches,
     getMessageContainer: container,
+    getConversationKey() {
+      const path = window.location.pathname.replace(/\/+$/, '');
+      if (/\/t\/[^/]+/.test(path)) return path;
+      const heading = document.querySelector('[role="main"] h1, [role="main"] h2')?.textContent?.trim();
+      return heading ? `${path}|${heading}` : path || null;
+    },
     findMessageElements(root) {
       const rows = collect(root, SELECTORS.message);
       const largeImgs = collect(root, SELECTORS.image).filter(

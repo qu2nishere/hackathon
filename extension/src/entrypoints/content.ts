@@ -37,7 +37,16 @@ export default defineContentScript({
           // Notify only. The open panel requests data from the active tab.
           onPreview: () => {
             if (!document.hidden) void browser.runtime.sendMessage({
-              type: 'LATEST_MESSAGE_UPDATED', platform: adapter.platform,
+              type: 'LATEST_MESSAGE_UPDATED',
+              platform: adapter.platform,
+              conversationId: handle?.conversationId(),
+            } satisfies LiveMessageUpdate).catch(() => undefined);
+          },
+          onConversationChange: () => {
+            if (!document.hidden) void browser.runtime.sendMessage({
+              type: 'CONVERSATION_CHANGED',
+              platform: adapter.platform,
+              conversationId: handle?.conversationId(),
             } satisfies LiveMessageUpdate).catch(() => undefined);
           },
         });
@@ -55,26 +64,43 @@ export default defineContentScript({
       if (msg.type === 'SET_MESSAGE_INCLUDED') {
         // The page notifies the panel afterwards, so it reloads with the new selection.
         if (activeAdapter === adapter) handle?.setIncluded(msg.id, msg.included);
-        return { ok: true, platform: adapter.platform, hasMessage: false, text: '', links: [], images: [] };
+        return {
+          ok: true, platform: adapter.platform, selectionMode: handle?.mode(),
+          conversationId: handle?.conversationId(), hasMessage: false, text: '', links: [], images: [],
+        };
+      }
+      if (msg.type === 'SET_SELECTION_MODE') {
+        if (activeAdapter === adapter) handle?.setMode(msg.mode);
       }
       const snapshot = settings;
       const container = adapter.getMessageContainer();
       if (!container) return { ok: false, reason: 'Hãy mở một cuộc trò chuyện trước.' };
-      // Everything collected from the green line down, not whatever rows happen to be rendered right now.
+      // Ensure conversation switches (e.g. Zalo SPA without URL change) reset before reading collected messages.
+      if (activeAdapter === adapter) handle?.syncConversation();
+      const conversationId = activeAdapter === adapter ? handle?.conversationId() : undefined;
+      const selectionMode = activeAdapter === adapter ? handle?.mode() : 'latest';
+      // Everything collected from the green line down (latest) or user-ticked (custom).
       const collected = activeAdapter === adapter ? handle?.collected() ?? [] : [];
       const data = await prepareCollected(collected, snapshot);
       if (snapshot !== settings || !adapter.matches(window.location)) return { ok: false };
       if (data) {
         const { platform, text, links, images } = data.payload;
         return {
-          ok: true, hasMessage: true, platform, text, links, images,
+          ok: true, hasMessage: true, platform, selectionMode, conversationId, text, links, images,
           count: data.count, total: handle?.total(), imageIds: data.imageIds, linkIds: data.linkIds,
+          textTruncated: data.textTruncated,
         };
       }
       if (activeAdapter === adapter && handle?.total()) {
-        return { ok: true, platform: adapter.platform, hasMessage: false, text: '', links: [], images: [], count: 0, total: handle.total() };
+        return {
+          ok: true, platform: adapter.platform, selectionMode, conversationId,
+          hasMessage: false, text: '', links: [], images: [], count: 0, total: handle.total(),
+        };
       }
-      return { ok: true, platform: adapter.platform, hasMessage: false, text: '', links: [], images: [] };
+      return {
+        ok: true, platform: adapter.platform, selectionMode, conversationId,
+        hasMessage: false, text: '', links: [], images: [],
+      };
     };
 
     const handleContentMessage = (
@@ -83,7 +109,7 @@ export default defineContentScript({
       sendResponse: (reply: LatestMessageReply) => void,
     ) => {
       if (sender.id !== browser.runtime.id) return;
-      if (msg?.type !== 'GET_LATEST_MESSAGE' && msg?.type !== 'SET_MESSAGE_INCLUDED') return;
+      if (msg?.type !== 'GET_LATEST_MESSAGE' && msg?.type !== 'SET_MESSAGE_INCLUDED' && msg?.type !== 'SET_SELECTION_MODE') return;
       void runAction(msg).then(sendResponse).catch(() => sendResponse({ ok: false }));
       return true;
     };

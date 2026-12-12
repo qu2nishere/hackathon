@@ -7,22 +7,39 @@ export type ExtMessage =
   | { type: 'FETCH_IMAGE'; url: string; platform: Platform }
   | { type: 'TAB_ACTION'; action: ContentMessage };
 
+export type SelectionMode = 'latest' | 'custom';
+
 export type ContentMessage =
   | { type: 'GET_LATEST_MESSAGE' }
   /** Tick / untick a collected message on the chat page (same as its green circle). */
-  | { type: 'SET_MESSAGE_INCLUDED'; id: string; included: boolean };
+  | { type: 'SET_MESSAGE_INCLUDED'; id: string; included: boolean }
+  /** Switch between auto-selecting the latest 10 messages (scan line) and manual ticking (circles, no line). */
+  | { type: 'SET_SELECTION_MODE'; mode: SelectionMode };
 
-export type LiveMessageUpdate = {
-  type: 'LATEST_MESSAGE_UPDATED';
-  platform: Platform;
-};
+export type LiveMessageUpdate =
+  | {
+      type: 'LATEST_MESSAGE_UPDATED';
+      platform: Platform;
+      /** Opaque local counter for the open conversation (never sent to server). */
+      conversationId?: string;
+    }
+  | {
+      type: 'CONVERSATION_CHANGED';
+      platform: Platform;
+      conversationId?: string;
+    };
 
 export type LatestMessageReply =
   | {
       ok: true; platform: Platform; hasMessage: boolean;
       text: string; links: string[]; images: ImagePayload[];
+      /** Active selection mode on the chat page ('latest' = scan line, 'custom' = tick circles). */
+      selectionMode?: SelectionMode;
+      /** Opaque local identifier for the currently open conversation in this tab. */
+      conversationId?: string;
       /** Number of ticked messages collected from the green line down. */
       count?: number;
+      textTruncated?: boolean;
       /** All messages below the line, including unticked ones. */
       total?: number;
       /** Id of the chat message each image / link came from, in the same order as `images` / `links`. */

@@ -41,11 +41,11 @@ it('never previews outgoing messages as a fallback', async () => {
   expect(hooks.onMessages).not.toHaveBeenCalled();
 });
 
-it('caps the initial scan at 50 and preserves line breaks and short messages', async () => {
+it('caps the initial scan at 5 and preserves line breaks and short messages', async () => {
   adapter.getMessageContainer()!.innerHTML = Array.from({ length: 60 }, (_, i) =>
     zaloRow(String(i), ' a  <br>b ')).join('');
   const hooks = observe(true);
   await vi.advanceTimersByTimeAsync(350);
-  expect(hooks.onMessages.mock.calls[0]?.[0]).toHaveLength(50);
+  expect(hooks.onMessages.mock.calls[0]?.[0]).toHaveLength(5);
   expect(hooks.onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: '59', text: 'a  \nb' }));
 });

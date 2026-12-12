@@ -13,14 +13,16 @@ export const PLATFORM_MATCHES = [
 
 // Observer
 export const DEBOUNCE_MS = 300;
-export const INITIAL_SCAN_LIMIT = 50;
+export const INITIAL_SCAN_LIMIT = 5;
 export const CONTAINER_RETRY_MS = 1000;
 export const CONTAINER_MAX_RETRIES = 30;
 
 // Trích xuất
-export const MAX_TEXT_LENGTH = 5000;
+export const MAX_TEXT_LENGTH = 500;
 export const MAX_LINKS = 5;
 export const MAX_IMAGES = 3;
+export const SCAN_LIMIT_NOTICE =
+  `Tiện ích nạp tối đa ${INITIAL_SCAN_LIMIT} tin đến gần nhất. Mỗi lần kiểm tra chỉ gửi tối đa ${MAX_TEXT_LENGTH} ký tự và ${MAX_IMAGES} ảnh.`;
 export const MIN_IMAGE_SIDE = 80;
 export const IMAGE_MAX_EDGE = 1280;
 export const IMAGE_QUALITY = 0.8;
