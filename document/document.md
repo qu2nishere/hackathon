@@ -1,7 +1,7 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 1.1 — 12/12/2026
+> **Phiên bản tài liệu:** 2.0 — 12/12/2026
 > **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
@@ -35,9 +35,11 @@ Một hệ thống gồm 3 thành phần:
 
 | # | Thành phần | Vai trò |
 |---|---|---|
-| 1 | **Chrome Extension** (client) | Đọc tin nhắn đến trên Zalo Web, Facebook Messenger Web, Telegram Web, Discord Web qua DOM; trích xuất văn bản, ảnh, link; lọc sơ bộ; gửi lên server; hiển thị cảnh báo ngay cạnh tin nhắn. |
-| 2 | **Server phân tích** (backend) | Nhận văn bản / ảnh / link, chạy model đã huấn luyện, OCR ảnh, đọc QR, kiểm tra link, tổng hợp điểm rủi ro và trả kết quả kèm lý do. |
+| 1 | **Chrome Extension** (client) | **Chỉ thu thập và hiển thị.** Đọc tin nhắn đến trên Zalo Web, Facebook Messenger Web, Telegram Web, Discord Web qua DOM; lấy văn bản gốc, link trong thẻ `<a>`, ảnh; **đẩy mọi tin nhắn đến** lên server; hiển thị đúng kết quả server trả về. Client **không** chấm điểm hay quyết định tin nào đáng ngờ. |
+| 2 | **Server phân tích** (backend) | **Nơi quyết định duy nhất.** Chuẩn hoá chữ chống lách, tự trích link từ văn bản, chạy luật và model, OCR ảnh, đọc QR, kiểm tra link, tổng hợp điểm rủi ro, quyết định mức cảnh báo và trả kết quả kèm lý do. |
 | 3 | **Mô hình AI** (huấn luyện trên Kaggle) | Phân loại tin nhắn tiếng Việt thành lừa đảo / không lừa đảo (kèm loại lừa đảo). Huấn luyện **offline** trên Kaggle, xuất file model để server nạp. |
+
+> ⚠️ **Nguyên tắc kiến trúc: client mỏng, server quyết định.** Mọi logic nhận diện (chuẩn hoá, từ khoá, luật, model, kiểm tra link, ngưỡng) chỉ nằm ở server. Lý do: kẻ lừa đảo có thể lách bộ lọc ở client bằng ký tự vô hình, chữ full-width, chữ Cyrillic…; gom logic về server thì sửa một chỗ là áp dụng cho mọi người, không phải phát hành lại extension. Xem `docs/adr/004-server-side-decision.md`.
 
 > ⚠️ **Lưu ý kiến trúc quan trọng:** Server **KHÔNG** gọi Kaggle khi chạy. Kaggle chỉ dùng để huấn luyện. Model sau khi huấn luyện được xuất ra file (ONNX), đẩy lên Hugging Face Hub (hoặc để trong repo), và server nạp vào RAM lúc khởi động.
 
@@ -75,7 +77,8 @@ Một hệ thống gồm 3 thành phần:
 | **Content script** | File JS của extension được chèn vào trang web (Zalo, Messenger…), có quyền đọc DOM. |
 | **Service worker / background** | Script nền của extension MV3, xử lý gọi API, cache, không đọc được DOM. |
 | **Adapter** | Module riêng cho từng nền tảng, chuyển DOM của nền tảng đó thành định dạng tin nhắn chung `NormalizedMessage`. |
-| **Pre-filter** | Bộ lọc sơ bộ chạy ngay trong trình duyệt để quyết định tin nào cần gửi lên server. |
+| **Chuẩn hoá chống lách** | Bước đầu tiên của server: đưa chữ về một dạng thống nhất (NFKC, xoá ký tự vô hình, đổi chữ Cyrillic/Greek trông giống chữ Latin) trước khi chạy luật và model. |
+| **Điều kiện gửi** | Các điều kiện **không dựa trên nội dung** mà client dùng để bỏ qua tin (tin của mình, tin rỗng, tin đã gửi). |
 | **Risk score** | Điểm rủi ro 0.0–1.0 do server trả về. |
 | **Risk level** | Mức rủi ro: `safe` / `suspicious` / `dangerous`. |
 | **OCR** | Nhận dạng chữ trong ảnh. |
@@ -95,26 +98,28 @@ flowchart LR
   subgraph Browser["Trình duyệt người dùng"]
     P[Trang Zalo / Messenger / Telegram / Discord]
     CS[Content Script + Adapter]
-    PF[Pre-filter]
     UI[Badge cảnh báo - Shadow DOM]
     BG[Service Worker: gọi API, cache]
     POP[Popup cài đặt]
-    P -- DOM --> CS --> PF --> BG
+    P -- DOM --> CS --> BG
     BG -- kết quả --> CS --> UI
     POP <--> BG
   end
 
   subgraph Server["Server FastAPI"]
     API[API /v1/analyze]
+    NORM[Chuẩn hoá chống lách + trích link từ văn bản]
+    RUL[Luật]
     TXT[Text Classifier - ONNX]
     OCR[OCR - PaddleOCR]
     QR[QR Decoder]
     URL[URL Checker]
     FUS[Bộ tổng hợp điểm + lý do]
-    API --> TXT & OCR & QR & URL
-    OCR --> TXT
+    API --> NORM --> TXT & RUL & URL
+    API --> OCR & QR
+    OCR --> NORM
     QR --> URL
-    TXT & URL --> FUS --> API
+    TXT & RUL & URL --> FUS --> API
   end
 
   subgraph Offline["Huấn luyện offline"]
@@ -129,20 +134,21 @@ flowchart LR
 ### 3.2. Luồng xử lý một tin nhắn (sequence)
 
 1. Tin nhắn mới xuất hiện trong DOM → `MutationObserver` của content script phát hiện.
-2. Adapter của nền tảng trích xuất `NormalizedMessage` (văn bản, link, ảnh, chiều đến/đi).
-3. Bỏ qua nếu: tin do chính người dùng gửi, tin đã kiểm tra (trùng hash), nền tảng đang bị tắt.
-4. **Pre-filter** chấm điểm sơ bộ (mục 6.6). Nếu không có dấu hiệu nào và không có link/ảnh → đánh dấu `safe` cục bộ, **không gửi** lên server (chế độ riêng tư mặc định).
+2. Adapter của nền tảng trích xuất `NormalizedMessage`: **văn bản gốc** (không sửa đổi), link trong thẻ `<a href>`, ảnh, chiều đến/đi.
+3. Client chỉ bỏ qua theo **điều kiện gửi không dựa trên nội dung** (mục 6.6): tin do chính người dùng gửi, tin rỗng, tin đã gửi (trùng hash), nền tảng đang bị tắt, chưa đồng ý quyền riêng tư.
+4. **Mọi tin còn lại đều được gửi lên server**, kể cả tin trông bình thường. Client không chấm điểm, không lọc theo từ khoá.
 5. Content script gửi message cho service worker (`chrome.runtime.sendMessage`).
-6. Service worker kiểm tra cache (theo hash) → nếu chưa có, gọi `POST /v1/analyze`.
-7. Server xử lý (mục 7, 8) và trả về `AnalyzeResponse`.
+6. Service worker kiểm tra cache (theo hash) → nếu chưa có, đưa vào hàng đợi (tối đa 3 request song song) và gọi `POST /v1/analyze`.
+7. Server xử lý toàn bộ (mục 8): chuẩn hoá chống lách → trích link từ văn bản → luật + model + kiểm tra link + OCR/QR → tổng hợp điểm → **quyết định mức rủi ro**.
 8. Service worker lưu cache, trả kết quả về content script.
-9. Content script hiển thị badge cạnh tin nhắn. Nếu `dangerous` → badge đỏ + có thể hiện banner nổi.
-10. Người dùng có thể bấm **"Báo sai"** → gửi `POST /v1/feedback` (chỉ khi người dùng đồng ý).
+9. Content script hiển thị **đúng** mức server trả về: `safe` → không hiện gì (hoặc chấm xanh nếu bật cài đặt); `suspicious`/`dangerous` → badge; `dangerous` → thêm viền đỏ và chặn click link nguy hiểm.
+10. Người dùng có thể bấm **"Báo sai"** → gửi `POST /v1/feedback` (chỉ kèm nội dung khi người dùng đồng ý).
 
 ### 3.3. Nguyên tắc thiết kế
 - **Fail-safe:** server lỗi / mất mạng → extension không làm hỏng trang chat, chỉ hiện biểu tượng xám "Chưa kiểm tra được".
 - **Giải thích được:** mọi kết quả có danh sách `reasons`.
-- **Tối thiểu dữ liệu:** chỉ gửi những gì cần; không gửi tên người gửi, ID cuộc trò chuyện.
+- **Client mỏng, server quyết định:** client không chứa logic nhận diện. Mọi thay đổi về luật, ngưỡng, chống lách chỉ cần sửa và deploy server.
+- **Tối thiểu dữ liệu:** gửi nội dung tin đến nhưng **không** gửi tên người gửi, avatar, ID cuộc trò chuyện; server không lưu nội dung.
 - **Tách rời:** adapter từng nền tảng độc lập; hỏng adapter Zalo không ảnh hưởng Discord.
 
 ---
@@ -218,11 +224,8 @@ Hackathon2026/
 │   │   │   │   ├── telegram.ts
 │   │   │   │   └── discord.ts
 │   │   │   ├── extract/
-│   │   │   │   ├── links.ts     # Lấy & chuẩn hoá URL
+│   │   │   │   ├── links.ts     # Lấy href của thẻ <a> (giải mã link bọc)
 │   │   │   │   └── images.ts    # Lấy ảnh, blob → base64, resize
-│   │   │   ├── prefilter/
-│   │   │   │   ├── rules.ts     # Từ khoá, regex
-│   │   │   │   └── keywords.vi.json
 │   │   │   └── ui/
 │   │   │       ├── badge.ts     # Badge trong Shadow DOM
 │   │   │       ├── banner.ts    # Banner cảnh báo nguy hiểm
@@ -249,7 +252,8 @@ Hackathon2026/
 │   │   ├── schemas.py           # Pydantic models (khớp mục 7)
 │   │   ├── services/
 │   │   │   ├── text_classifier.py
-│   │   │   ├── preprocess.py    # Chuẩn hoá teencode, bỏ dấu…
+│   │   │   ├── preprocess.py    # Chuẩn hoá chống lách, teencode, che thực thể
+│   │   │   ├── link_extract.py  # Trích link từ văn bản (hỗ trợ tên miền Unicode)
 │   │   │   ├── ocr.py
 │   │   │   ├── qr.py
 │   │   │   ├── url_checker.py
@@ -391,28 +395,25 @@ export interface PlatformAdapter {
 - Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 20 tin gần nhất** (tránh gửi cả lịch sử).
 - Bỏ qua tin `isIncoming === false` (trừ khi bật cài đặt "Quét cả tin của tôi" — mặc định tắt).
 
-### 6.6. Pre-filter (`prefilter/rules.ts`)
-Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number, hits: string[] }`.
+### 6.6. Điều kiện gửi (không dựa trên nội dung)
+Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều được gửi, trừ các trường hợp sau — tất cả đều **không đọc nội dung** để quyết định:
 
-| Nhóm dấu hiệu | Ví dụ từ khoá / regex | Trọng số |
-|---|---|---|
-| Tiền / chuyển khoản | `chuyển khoản`, `ck`, `stk`, `số tài khoản`, `nạp tiền`, `phí`, `cọc`, `\d+\s?(k|tr|triệu|đ|vnd)` | 0.2 |
-| Gấp gáp / đe doạ | `gấp`, `ngay lập tức`, `trong 24h`, `khoá tài khoản`, `bị phạt`, `lệnh bắt` | 0.2 |
-| Giả danh | `công an`, `viện kiểm sát`, `ngân hàng`, `vietcombank`, `bidv`, `shopee`, `lazada`, `giao hàng`, `thuế`, `bảo hiểm xã hội` | 0.2 |
-| Phần thưởng / việc làm | `trúng thưởng`, `quà tặng`, `ctv`, `việc nhẹ lương cao`, `hoa hồng`, `làm nhiệm vụ`, `đầu tư`, `lợi nhuận` | 0.2 |
-| Thông tin nhạy cảm | `otp`, `mã xác nhận`, `mật khẩu`, `cccd`, `căn cước` | 0.3 |
-| Mượn tiền | `cho mình mượn`, `vay tạm`, `chuyển giúp` | 0.2 |
-| Có link | bất kỳ URL nào | 0.3 |
-| Có ảnh | bất kỳ ảnh nào | 0.3 |
+| Bỏ qua khi | Lý do |
+|---|---|
+| Tin do chính người dùng gửi (`isIncoming = false`), trừ khi bật "Quét cả tin của tôi" | Quyền riêng tư |
+| Tin rỗng: không có chữ, không có link, không có ảnh (sticker, emoji động…) | Không có gì để phân tích |
+| Tin đã gửi rồi (trùng hash trong cache) | Tránh gửi lặp |
+| Nền tảng bị tắt, extension bị tắt, hoặc chưa đồng ý quyền riêng tư | Người dùng kiểm soát |
+| Tin cũ hơn 20 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
 
-- Chuẩn hoá trước khi so: chữ thường, thêm bản **bỏ dấu** để bắt cả tin không dấu.
-- **Quy tắc gửi:** `score >= 0.2` HOẶC có link HOẶC có ảnh → gửi server. Ngược lại hiện trạng thái `safe` cục bộ (không hiện badge, hoặc chấm xanh nhỏ nếu bật cài đặt).
-- Chế độ **"Kiểm tra mọi tin"** (cài đặt, mặc định tắt): bỏ qua pre-filter, gửi tất cả tin có ≥ 10 ký tự.
+- Văn bản được gửi **nguyên gốc**: client không bỏ dấu, không chuẩn hoá, không xoá ký tự lạ. Server cần thấy đúng những gì kẻ lừa đảo gửi để chống lách (mục 8.3).
+- Client **không** hiển thị kết luận nào khi chưa có phản hồi từ server (chỉ "Đang kiểm tra…" hoặc "Chưa kiểm tra được").
 
 ### 6.7. Trích xuất link (`extract/links.ts`)
-- Lấy từ `a[href]` trong bong bóng + regex trên text (bắt cả link không có `http`, vd. `abc.xyz/login`).
+- Client chỉ lấy `href` của thẻ `a[href]` trong bong bóng tin (link mà ứng dụng chat đã biến thành link bấm được).
 - Facebook bọc link qua `l.facebook.com/l.php?u=...` → giải mã tham số `u`. Discord / Telegram có thể có cơ chế tương tự — giải mã nếu gặp.
-- Chuẩn hoá: thêm `https://` nếu thiếu, bỏ trùng, tối đa 5 link/tin.
+- Bỏ trùng, tối đa 5 link/tin.
+- **Link nằm trong văn bản (không có thẻ `<a>`) do server tự trích** (mục 8.4), vì việc này cần hỗ trợ tên miền Unicode và các kiểu viết né như `abc[.]xyz`.
 
 ### 6.8. Trích xuất ảnh (`extract/images.ts`)
 - Lấy `img` trong bong bóng có kích thước hiển thị ≥ 80×80 px (bỏ qua avatar, emoji, sticker).
@@ -459,10 +460,10 @@ Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number
 **Popup:** công tắc bật/tắt toàn cục; công tắc từng nền tảng; thống kê phiên (số tin đã kiểm tra, số cảnh báo); trạng thái kết nối server (xanh/đỏ).
 
 **Options:**
-- Màn hình **đồng ý quyền riêng tư** lần đầu cài (bắt buộc đồng ý mới hoạt động) — giải thích dữ liệu nào được gửi, không lưu trữ.
-- URL server (mặc định là server production; cho phép đổi sang `http://localhost:8000` để dev).
-- Chế độ: "Chỉ gửi tin đáng ngờ" (mặc định) / "Kiểm tra mọi tin".
-- Bật/tắt phân tích ảnh; cho phép gửi phản hồi "Báo sai" kèm nội dung tin hay không (mặc định: chỉ gửi hash + nhãn).
+- Màn hình **đồng ý quyền riêng tư** lần đầu cài (bắt buộc đồng ý mới hoạt động). Nội dung phải nói rõ: *"Mọi tin nhắn người khác gửi cho bạn trên các trang đã bật sẽ được gửi lên máy chủ ScamShield để phân tích. Máy chủ không lưu nội dung tin nhắn. Không gửi tên, ảnh đại diện hay mã cuộc trò chuyện."*
+- URL server (mặc định là server production). **Chỉ chấp nhận `https://`**, riêng `http://localhost` được phép để dev.
+- Bật/tắt gửi kèm hình ảnh; cho phép gửi phản hồi "Báo sai" kèm nội dung tin hay không (mặc định: chỉ gửi hash + nhãn).
+- **Không có** lựa chọn "chế độ lọc": việc tin nào đáng ngờ do server quyết định.
 - Ngưỡng hiển thị: ẩn badge `safe` (mặc định ẩn).
 
 ### 6.13. Cài đặt mặc định (`chrome.storage.local` key `settings`)
@@ -472,7 +473,6 @@ Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number
   "enabled": true,
   "platforms": { "zalo": true, "messenger": true, "telegram": true, "discord": true },
   "serverUrl": "https://<SERVER_DOMAIN>",
-  "mode": "prefilter",
   "analyzeImages": true,
   "showSafeBadge": false,
   "scanOwnMessages": false,
@@ -483,7 +483,8 @@ Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number
 ### 6.14. Xử lý lỗi phía extension
 | Tình huống | Hành vi |
 |---|---|
-| Server timeout (> 8s) | Badge `unknown`, thử lại 1 lần sau 3s |
+| Server timeout (> 8s), mất mạng, HTTP 500/502/504 | Badge `unknown`, thử lại 1 lần sau 3s |
+| HTTP 503 | Badge `unknown`, không thử lại |
 | HTTP 429 | Badge `unknown`, tạm dừng gửi 30s |
 | HTTP 4xx khác | Log `console.warn("[ScamShield]", ...)`, badge `unknown` |
 | Adapter không tìm thấy container | Không làm gì, log 1 lần |
@@ -508,12 +509,15 @@ Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number
     { "data": "<base64 JPEG, không có tiền tố data:>", "mime": "image/jpeg" }
   ],
   "lang": "vi",
-  "client": { "version": "0.1.0", "mode": "prefilter", "prefilter_score": 0.7 }
+  "client": { "version": "0.1.0" }
 }
 ```
 Ràng buộc:
 - `text`: 0–5000 ký tự (cắt bớt phía client nếu dài hơn).
-- `links`: 0–5 phần tử. `images`: 0–3 phần tử, mỗi ảnh ≤ 2 MB base64.
+- `text`: văn bản **gốc**, client không chuẩn hoá.
+- `links`: 0–5 phần tử, **chỉ** là `href` của thẻ `<a>`. Server tự trích thêm link từ `text` và gộp với danh sách này (tối đa 10 link sau khi gộp).
+- `images`: 0–3 phần tử, mỗi ảnh ≤ 2 MB base64.
+- Trường thừa (ví dụ `client.mode`, `client.prefilter_score` của extension bản cũ) được server **bỏ qua**, không báo lỗi.
 - Phải có ít nhất một trong `text` (không rỗng), `links`, `images`.
 
 **Response 200 (`AnalyzeResponse`):**
@@ -602,7 +606,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 | 401 | `INVALID_API_KEY` | Thiếu hoặc sai `X-Api-Key` (khi server bật kiểm tra) |
 | 413 | `PAYLOAD_TOO_LARGE` | Ảnh hoặc body quá lớn (> 8 MB) |
 | 422 | `VALIDATION_ERROR` | Sai schema (FastAPI mặc định) |
-| 429 | `RATE_LIMITED` | Vượt 60 request/phút/IP |
+| 429 | `RATE_LIMITED` | Vượt 300 request/phút/IP (client gửi mọi tin nên hạn mức cao hơn) |
 | 500 | `INTERNAL_ERROR` | Lỗi không mong muốn |
 | 503 | `MODEL_NOT_READY` | (Dự phòng, hiện không dùng.) Khi chưa có model văn bản, `/v1/analyze` vẫn trả 200 ở chế độ rules-only: `model_version = "rules-only"`, `text_analysis = null` |
 
@@ -613,7 +617,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 ## 8. Đặc tả Server
 
 ### 8.1. Khởi động
-1. Đọc cấu hình từ `.env` (mục 8.8).
+1. Đọc cấu hình từ `.env` (mục 8.9).
 2. Tải `model.onnx` + tokenizer từ Hugging Face Hub (`HF_MODEL_REPO`) vào `server/models/` nếu chưa có; nạp vào ONNX Runtime session.
 3. Nạp PaddleOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
 4. Nạp danh sách `brand_domains.json`, `blacklist_domains.txt`, `shorteners.txt`.
@@ -622,39 +626,59 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 ### 8.2. Pipeline `/v1/analyze`
 ```
 input
- ├─ text ───────────────► preprocess ─► text_classifier ─► p_text, category
- │                           └────────► rules (server) ──► rule_hits
- ├─ links ─────────────► url_checker (song song, timeout 3s/link) ─► url_results
+ ├─ text ─► normalize (chống lách) ─┬► preprocess ─► text_classifier ─► p_text, category
+ │                                  ├► rules (server) ──────────────► rule_hits
+ │                                  └► link_extract ─┐
+ ├─ links (href từ client) ──────────────────────────┴► gộp, bỏ trùng ─► url_checker (song song, timeout 3s/link) ─► url_results
  └─ images ─► decode ─┬► qr ─► payloads ─► (URL → url_checker)
                       └► ocr ─► ocr_text ─► text_classifier ─► p_image
                                          └► rules
                  ▼
             fusion ─► risk_score, risk_level, category, reasons, advice
 ```
+- **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
+- Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.
 - Tổng thời gian mục tiêu: ≤ 800 ms với text + link; ≤ 3 s với ảnh (CPU).
 
-### 8.3. Tiền xử lý văn bản (`preprocess.py`)
-1. Chuẩn hoá Unicode NFC.
-2. Thay URL bằng token `urltoken`, số tiền bằng `moneytoken`, số điện thoại bằng `phonetoken`, số tài khoản (chuỗi 8–16 số) bằng `accounttoken` (không dùng dấu `<>` để bộ tách từ không cắt vụn). Luật chạy trên văn bản gốc.
-3. Chữ thường, gộp khoảng trắng, bỏ emoji lặp.
-4. Chuẩn hoá teencode cơ bản theo từ điển (`ko/k/hok → không`, `dc/đc → được`, `ck → chuyển khoản`, `stk → số tài khoản`, `tk → tài khoản`, `ae → anh em`, `j → gì`...).
-5. Nếu model là PhoBERT: tách từ bằng underthesea/pyvi (nối từ ghép bằng `_`). viSoBERT không cần tách từ.
-6. **Tiền xử lý PHẢI giống hệt lúc huấn luyện.** Code `preprocess.py` được copy/dùng chung với `training/scripts/clean.py`.
+### 8.3. Tiền xử lý văn bản (`preprocess.py`) — `PREPROCESS_VERSION = "2"`
+**Bước 1–3: chuẩn hoá chống lách** (hàm `normalize_text`, dùng cho luật, model, trích link và chữ OCR):
+1. **Unicode NFKC**: đưa chữ full-width (`ＯＴＰ`), chữ trang trí (`𝐎𝐓𝐏`), số tròn (`①`) về chữ thường; ghép dấu tổ hợp về dạng dựng sẵn.
+2. **Xoá ký tự vô hình**: `\u200B`–`\u200F`, `\u202A`–`\u202E`, `\u2060`–`\u2064`, `\uFEFF`, `\u00AD` (soft hyphen).
+3. **Đổi chữ trông giống chữ Latin** (confusables) về chữ Latin: Cyrillic `а е о р с у х к м т н в і ј` và hoa tương ứng, Greek `α ο ρ τ ν κ ι` … (bảng `CONFUSABLES` trong `preprocess.py`). Từ trộn Latin với Cyrillic/Greek (`OТP`) luôn bị đổi. Từ gồm toàn chữ trông giống Latin (`ОТР`) chỉ bị đổi khi cả tin nhắn chủ yếu là chữ Latin, để văn bản tiếng Nga/Hy Lạp thật (`Привет, как дела?`) không bị phá.
 
-### 8.4. Text classifier (`text_classifier.py`)
+**Bước 4–8: chuẩn bị cho model** (hàm `clean_text`):
+
+4. Thay URL bằng token `urltoken`, số tiền bằng `moneytoken`, số điện thoại bằng `phonetoken`, số tài khoản (chuỗi 8–16 số) bằng `accounttoken` (thay số điện thoại **trước** số tài khoản; không dùng dấu `<>` để bộ tách từ không cắt vụn). Luật chạy trên văn bản đã chuẩn hoá ở bước 1–3, chưa che thực thể.
+5. Chữ thường, gộp khoảng trắng, bỏ emoji lặp.
+6. Chuẩn hoá teencode cơ bản theo từ điển (`ko/k/hok → không`, `dc/đc → được`, `ck → chuyển khoản`, `stk → số tài khoản`, `tk → tài khoản`, `ae → anh em`, `j → gì`...).
+7. Nếu model là PhoBERT: tách từ bằng underthesea/pyvi (nối từ ghép bằng `_`). viSoBERT không cần tách từ.
+8. **Tiền xử lý PHẢI giống hệt lúc huấn luyện.** Nhóm model import trực tiếp `server/app/services/preprocess.py`, không viết bản riêng. Đổi logic ở đây → tăng `PREPROCESS_VERSION` → huấn luyện lại.
+
+**Ca kiểm thử bắt buộc** (`server/tests/test_evasion.py`): mỗi biến thể dưới đây phải cho **cùng kết quả luật và cùng đầu vào model** như bản gốc `OTP`:
+`O\u200bT\u200bP` (ký tự vô hình) · `O\u200cT\u200cP` (zero-width non-joiner) · `O\u00adT\u00adP` (soft hyphen) · `ＯＴＰ` (full-width) · `𝐎𝐓𝐏` (chữ toán học) · `ОТР` (Cyrillic) · `OТP` (trộn Latin + Cyrillic).
+
+### 8.4. Trích link từ văn bản (`link_extract.py`)
+- Chạy trên văn bản sau NFKC + xoá ký tự vô hình, nhưng **không** đổi chữ trông giống Latin. Lý do: nếu đổi, `vietcombаnk.com` (giả mạo) sẽ thành `vietcombank.com` (thật) và bị coi là an toàn. Giữ nguyên chữ Cyrillic thì tên miền thành dạng `xn--...` và bị cờ `PUNYCODE`.
+- Chỉ giữ ứng viên có hậu tố tên miền công khai hợp lệ (`tldextract`), nhờ vậy `1.5tr`, `10.000.000đ`, `file.txt` không bị nhận nhầm là link.
+- Nhận tên miền có chữ Unicode (`\p{L}`), ví dụ `vietcombаnk.com` (chữ `а` Cyrillic) → chuyển sang dạng `xn--...` để URL checker gắn cờ `PUNYCODE`. **Không được** cắt thành tên miền khác (lỗi cũ ở client: `vietcombаnk.com` → `nk.com`).
+- Nhận các kiểu viết né: `abc[.]xyz`, `abc(.)xyz`, `abc . xyz`, `abc dot xyz`, `hxxp://`.
+- Bỏ qua email (`a@gmail.com`). Gộp với `links` từ client, bỏ trùng (coi `http://` và `https://` cùng địa chỉ là một), tối đa 10 link.
+- Link tìm thấy trong chữ OCR của ảnh cũng được kiểm tra.
+
+### 8.5. Text classifier (`text_classifier.py`)
 - Đầu vào: chuỗi đã tiền xử lý, cắt `max_length=256` token.
 - Đầu ra: `scam_probability` (softmax lớp nhị phân) và `category` + `category_confidence` (đầu phân loại đa lớp, nếu model có 2 đầu; nếu chỉ có 1 đầu nhị phân thì `category` lấy từ luật).
 - Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng.
 
-### 8.5. Luật phía server (`rules.py`)
-Dùng cùng ý tưởng pre-filter nhưng đầy đủ hơn, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
+### 8.6. Luật phía server (`rules.py`)
+Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống (client không còn bộ lọc riêng). Luật chạy trên văn bản đã chuẩn hoá chống lách và bỏ dấu, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
 - `RULE_OTP_REQUEST`: có (`otp` | `mã xác nhận` | `mã xác thực`) VÀ (`gửi` | `cung cấp` | `đọc`) → +0.35.
 - `RULE_FEE_REQUEST`: (`phí` | `cọc` | `nạp`) VÀ (`nhận` | `rút` | `kích hoạt` | `quà`) → +0.25.
 - `RULE_IMPERSONATION`: nhắc tên ngân hàng/cơ quan + (link không thuộc tên miền chính thức HOẶC yêu cầu tiền) → +0.25.
 - `RULE_BORROW`: mẫu mượn tiền + số tiền + (`gấp` | `tối trả` | `mai trả`) → +0.2.
 
-### 8.6. URL checker (`url_checker.py`)
+### 8.7. URL checker (`url_checker.py`)
 Với mỗi URL, tính các cờ:
 
 | Cờ | Cách kiểm tra | Điểm cộng |
@@ -694,7 +718,7 @@ Với mỗi URL, tính các cờ:
 ```
 (Bổ sung đầy đủ các ngân hàng lớn khi triển khai.)
 
-### 8.7. Tổng hợp điểm (`fusion.py`)
+### 8.8. Tổng hợp điểm (`fusion.py`)
 ```
 p_text   = scam_probability của text (0 nếu không có text)
 p_image  = max scam_probability trên các ảnh (0 nếu không có)
@@ -709,7 +733,7 @@ risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 -
 - `reasons`: sắp xếp theo `weight` giảm dần, tối đa 5. `advice` chọn theo `category`.
 - **Chế độ rules-only** (server chưa có model văn bản): `p_text = 0`, trọng số luật tăng từ 0.5 lên **1.0**, ngưỡng `suspicious` hạ xuống **0.30**. Luật một mình chỉ đẩy tới mức `suspicious`; `dangerous` vẫn cần link xấu (hoặc model). Kiểm chứng bằng `server/tests/test_rules_only.py` trên 10 tin demo.
 
-### 8.8. Cấu hình (`.env.example`)
+### 8.9. Cấu hình (`.env.example`)
 ```
 APP_ENV=dev
 HF_MODEL_REPO=<org>/phobert-scam-vi
@@ -720,23 +744,23 @@ OCR_ENABLED=true
 OCR_LAZY=true
 GSB_API_KEY=
 WHOIS_ENABLED=true
-RATE_LIMIT=60/minute
+RATE_LIMIT=300/minute
 CLIENT_API_KEYS=dev-key-123
 CORS_ALLOW_ORIGINS=chrome-extension://<EXTENSION_ID>
 LOG_LEVEL=INFO
 FEEDBACK_DIR=./feedback
 ```
 
-### 8.9. Logging
+### 8.10. Logging
 - Log JSON: `request_id`, `platform`, `has_text`, `n_links`, `n_images`, `risk_level`, `risk_score`, `processing_ms`, `model_version`.
 - **TUYỆT ĐỐI không log** `text`, `ocr_text`, nội dung ảnh, URL đầy đủ (chỉ log domain).
 
-### 8.10. CORS & bảo mật
+### 8.11. CORS & bảo mật
 - CORS chỉ cho phép origin `chrome-extension://<EXTENSION_ID>` (và `http://localhost:*` khi `APP_ENV=dev`).
 - Kiểm tra `X-Api-Key` (P1). Rate limit theo IP (slowapi).
 - Giới hạn body 8 MB. Kiểm tra ảnh thực sự là JPEG/PNG/WebP bằng Pillow trước khi xử lý.
 
-### 8.11. Docker
+### 8.12. Docker
 ```dockerfile
 FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libzbar0 libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
@@ -835,10 +859,11 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 | Nguyên tắc | Cách thực hiện |
 |---|---|
 | Đồng ý trước | Màn hình đồng ý khi cài; chưa đồng ý thì không quét |
-| Tối thiểu hoá | Chỉ gửi text/link/ảnh của tin đáng ngờ; không gửi tên, avatar, ID người gửi, ID hội thoại |
-| Không lưu trữ | Server xử lý trong bộ nhớ, không ghi nội dung vào log/DB; cache server (nếu có) chỉ lưu hash → kết quả |
+| Tối thiểu hoá | Gửi nội dung **mọi tin nhắn đến** (cần để server chống lách), nhưng **không** gửi tên, avatar, ID người gửi, ID hội thoại; không gửi tin của chính người dùng |
+| Không lưu trữ | Server xử lý trong bộ nhớ, không ghi nội dung vào log/DB; cache server chỉ lưu hash → kết quả, TTL 10 phút |
 | Mã hoá đường truyền | Bắt buộc HTTPS ở production |
-| Kiểm soát của người dùng | Bật/tắt toàn cục, từng nền tảng, phân tích ảnh; phản hồi mặc định không kèm nội dung |
+| Kiểm soát của người dùng | Bật/tắt toàn cục, từng nền tảng, gửi kèm ảnh; phản hồi mặc định không kèm nội dung |
+| Đánh đổi đã chấp nhận | Gửi mọi tin thay vì chỉ tin đáng ngờ để kẻ lừa đảo không lách được bộ lọc ở client. Bù lại bằng: đồng ý rõ ràng, không lưu, HTTPS, không gửi định danh (ADR 004) |
 | Quyền extension tối thiểu | Chỉ `storage` + host permissions cần thiết |
 | Chống lạm dụng server | API key, rate limit, giới hạn kích thước, chống SSRF khi mở link |
 | Minh bạch | Trang "Chính sách quyền riêng tư" ngắn trong Options và README |
@@ -851,7 +876,8 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 |---|---|---|
 | NFR-1 | Độ trễ text + link | p95 ≤ 1.5 s (tính từ lúc tin hiện đến lúc hiện badge) |
 | NFR-2 | Độ trễ có ảnh | p95 ≤ 5 s |
-| NFR-3 | Hiệu năng trang | Extension không làm trang chat giật; CPU content script < 5% khi không có tin mới |
+| NFR-3 | Hiệu năng trang | Extension không làm trang chat giật; CPU content script < 5% khi không có tin mới; tối đa 3 request song song |
+| NFR-9 | Chịu tải | Server xử lý ≥ 5 tin/giây với văn bản (không ảnh) trên 2 vCPU, vì client gửi mọi tin |
 | NFR-4 | Bộ nhớ server | ≤ 2 GB RAM (vừa gói miễn phí); model INT8 ≤ 200 MB |
 | NFR-5 | Sẵn sàng | Server lỗi không làm hỏng trang chat |
 | NFR-6 | Khả năng bảo trì | Selector mỗi nền tảng nằm trong 1 file, có fixture + test |
@@ -863,7 +889,7 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 ## 12. Kiểm thử
 
 ### 12.1. Extension
-- Unit test (Vitest + jsdom) cho: từng adapter (dựa trên fixture HTML), pre-filter, trích xuất link (bao gồm giải mã `l.facebook.com`), hash, cache.
+- Unit test (Vitest + jsdom) cho: từng adapter (dựa trên fixture HTML), điều kiện gửi (mục 6.6), lấy `href` (bao gồm giải mã `l.facebook.com`), hash, cache.
 - Test thủ công theo checklist cho từng nền tảng: tin văn bản, tin có link, tin có ảnh, tin của chính mình (không được quét), đổi cuộc trò chuyện, cuộn lên tải tin cũ, server tắt.
 
 ### 12.2. Server
@@ -934,8 +960,8 @@ docker run -p 8000:7860 --env-file server/.env scamshield-server
 - [ ] EXT-03 Observer + chọn adapter theo hostname + xử lý SPA đổi trang (P0)
 - [ ] EXT-04 Adapter Discord + fixture + test (P0)
 - [ ] EXT-05 Adapter Telegram K & A + fixture + test (P0)
-- [ ] EXT-06 Pre-filter + `keywords.vi.json` (P0)
-- [ ] EXT-07 Trích xuất link + giải mã link bọc (P0)
+- [ ] EXT-06 Điều kiện gửi không dựa trên nội dung (mục 6.6); **xoá** bộ lọc từ khoá cũ (P0)
+- [ ] EXT-07 Lấy `href` của thẻ `<a>` + giải mã link bọc (P0)
 - [ ] EXT-08 Service worker: gọi API, timeout, retry, cache (P0)
 - [ ] EXT-09 Badge + popover Shadow DOM (P0)
 - [ ] EXT-10 Chặn click link nguy hiểm (P1)
@@ -958,6 +984,9 @@ docker run -p 8000:7860 --env-file server/.env scamshield-server
 - [ ] BE-10 OCR + QR (P1)
 - [ ] BE-11 Rate limit, API key, CORS, logging không chứa nội dung (P1)
 - [ ] BE-12 `/v1/feedback` (P1)
+- [ ] BE-13 Chuẩn hoá chống lách trong `preprocess.py` + `test_evasion.py`; tăng `PREPROCESS_VERSION` lên 2 và báo nhóm model (P0)
+- [ ] BE-14 `link_extract.py`: trích link từ văn bản, hỗ trợ tên miền Unicode và kiểu viết né (P0)
+- [ ] BE-15 Cache kết quả theo hash ở server (TTL 10 phút), nâng rate limit lên 300/phút (P1)
 
 **ML**
 - [ ] ML-01 `LABELING_GUIDE.md` + template CSV (P0)
@@ -997,7 +1026,7 @@ Code chạy được, có test cho logic chính, đã review, cập nhật tài 
 3. **Telegram (60s):** tin giả danh ngân hàng kèm link `vietcornbank-xacminh.top` → cảnh báo link nhái, bấm link bị chặn bởi hộp xác nhận.
 4. **Zalo (60s):** ảnh chụp "lệnh triệu tập" giả kèm QR → OCR + QR → cảnh báo nguy hiểm.
 5. **Đối chứng (30s):** tin bình thường "chiều nay đi ăn không?" và tin biến động số dư thật → không cảnh báo (chứng minh ít báo nhầm).
-6. **Kỹ thuật & quyền riêng tư (60s):** sơ đồ kiến trúc, F1 của model, giải thích pre-filter và không lưu dữ liệu.
+6. **Kỹ thuật & quyền riêng tư (60s):** sơ đồ kiến trúc "client mỏng, server quyết định", F1 của model, **demo chống lách** (gửi `O​T​P` có ký tự vô hình hoặc `ОТР` Cyrillic → vẫn bị bắt), giải thích vì sao gửi mọi tin và cam kết không lưu dữ liệu.
 
 Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_messages.json`, video quay dự phòng nếu mạng lỗi, gọi `/health` trước giờ demo.
 
@@ -1012,9 +1041,11 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | DOM Zalo/Messenger thay đổi, selector vỡ | Cao | Làm Discord/Telegram trước; gom selector một chỗ; fixture + test; có video dự phòng |
 | Báo nhầm nhiều (false positive) | Trung bình | Hard negatives trong dữ liệu; ưu tiên Precision; ngưỡng tinh chỉnh trên val |
 | Server miễn phí chậm/ngủ | Trung bình | ONNX INT8, OCR lazy load, gọi `/health` trước demo, chạy server local dự phòng |
-| OCR tiếng Việt chậm trên CPU | Trung bình | Resize ảnh, chỉ OCR khi pre-filter cho phép, giới hạn 3 ảnh |
+| OCR tiếng Việt chậm trên CPU | Trung bình | Resize ảnh, giới hạn 3 ảnh, OCR lazy load, cache theo hash |
+| Server quá tải vì client gửi mọi tin | Trung bình | Cache theo hash ở cả client và server, hàng đợi 3 request ở client, rate limit 300/phút, chỉ quét 20 tin gần nhất khi mở chat |
+| Kẻ lừa đảo lách luật bằng ký tự đặc biệt | Trung bình | Chuẩn hoá chống lách ở server (mục 8.3) + `test_evasion.py`; bổ sung bảng confusables khi gặp ca mới |
 | Ảnh bị chặn CORS khi chuyển base64 | Trung bình | Fetch qua service worker với host permission CDN; nếu không được thì bỏ qua ảnh |
-| Vấn đề pháp lý/quyền riêng tư | Trung bình | Màn đồng ý, không lưu trữ, tối thiểu dữ liệu |
+| Vấn đề pháp lý/quyền riêng tư | Trung bình → Cao (vì gửi mọi tin) | Màn đồng ý nói rõ mọi tin được gửi, không lưu trữ, không gửi định danh, HTTPS bắt buộc |
 | Điều khoản sử dụng của nền tảng về việc đọc DOM | Thấp–TB | Chỉ đọc, không tự động thao tác, không thu thập hàng loạt |
 
 ### 17.2. Câu hỏi mở (kèm phương án mặc định)
@@ -1034,6 +1065,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
+| 12/12/2026 | 2.0 | — | **Đổi kiến trúc: client mỏng, server quyết định.** Client đẩy mọi tin nhắn đến, bỏ bộ lọc từ khoá và trường `client.mode`/`client.prefilter_score`; server thêm chuẩn hoá chống lách (`PREPROCESS_VERSION = 2`), trích link từ văn bản, cache theo hash, rate limit 300/phút. ADR 004 thay ADR 003 |
 | 12/12/2026 | 1.2 | — | Server chạy chế độ rules-only khi chưa có model (không trả 503 nữa); thêm golden test chạy với model thật |
 | 12/12/2026 | 1.1 | — | Đồng bộ với `document/codebase.md`: WXT, `prefilter_score`, token che thực thể, trọng số fusion, mã lý do/mã lỗi mới, cột `group_id` |
 

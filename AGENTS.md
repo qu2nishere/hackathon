@@ -5,6 +5,9 @@ Hệ thống cảnh báo lừa đảo qua tin nhắn gồm 3 phần: Chrome Exte
 Zalo/Messenger/Telegram/Discord Web → Server FastAPI chạy model ONNX + luật + kiểm tra link + OCR/QR →
 Model PhoBERT/viSoBERT huấn luyện OFFLINE trên Kaggle. Server KHÔNG gọi Kaggle khi chạy.
 
+**Kiến trúc: client mỏng, server quyết định** (`docs/adr/004-server-side-decision.md`). Extension gửi mọi tin
+nhắn đến (văn bản gốc) và chỉ hiển thị kết quả. Mọi logic nhận diện chỉ nằm ở server.
+
 ## Đọc trước khi làm
 1. `document/document.md` — đặc tả, hợp đồng API (mục 7) là ranh giới giữa các phần.
 2. `document/codebase.md` — cấu trúc thư mục, nội dung khởi tạo từng file.
@@ -28,11 +31,15 @@ Model PhoBERT/viSoBERT huấn luyện OFFLINE trên Kaggle. Server KHÔNG gọi 
 - Không cài thêm dependency khi stdlib/Web API/thư viện sẵn có làm được (skill `ponytail`).
 - Render nội dung từ server vào DOM bằng `textContent`, KHÔNG dùng `innerHTML` với dữ liệu động.
 - `preprocess.py` của server là bản DUY NHẤT; training import lại, không copy.
+- **Extension KHÔNG chứa logic nhận diện**: không từ khoá, không chấm điểm, không chuẩn hoá văn bản, không regex
+  tìm link trong văn bản. Chỉ được bỏ qua tin theo điều kiện không dựa trên nội dung (`document.md` mục 6.6).
+- Mọi xử lý văn bản ở server bắt đầu bằng `normalize_text` (chống lách). Thêm ca lách mới → thêm vào
+  `server/tests/test_evasion.py`. Đổi `preprocess.py` → tăng `PREPROCESS_VERSION` và báo nhóm model.
 
 ## Quy trình
 - Việc lớn: `writing-plans` → `executing-plans`. Lỗi: `systematic-debugging`. Trước khi báo xong:
   `verification-before-completion` (chạy test + typecheck + lint).
-- Cuối phiên: `handoff` cập nhật `PROGRESS.md`.
+- Cuối phiên: gọi `/handoff`, rồi chép tiến độ vào `PROGRESS.md`.
 - Commit: Conventional Commits (`feat(ext): ...`, `fix(server): ...`), nhánh `feat/<mã-issue>-<mô-tả>`.
 
 ## Ưu tiên

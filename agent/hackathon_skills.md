@@ -192,8 +192,9 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 | `server/app/services/rules.py` | Badge, popover, popup, options |
 | `server/app/services/url_checker.py` (`static_flags`) | OCR, WHOIS, Safe Browsing |
 | `server/app/services/fusion.py` | Script huấn luyện trên Kaggle |
-| `extension/src/content/prefilter/rules.ts` | |
-| `extension/src/content/extract/links.ts` | |
+| `server/app/services/link_extract.py` | |
+| `server/tests/test_evasion.py` (ca lách bộ lọc) | |
+| `extension/src/lib/settings.ts` (`isAllowedServerUrl`) | |
 | Hàm `parse()` của adapter **sau khi có fixture** | |
 
 - **Prompt mẫu:**
@@ -224,7 +225,7 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 - **Cài:** `npx skills add anthropics/skills@frontend-design -y`
 - **Yêu cầu UI của dự án:** người dùng gồm cả người lớn tuổi → chữ ≥ 13px, tương phản WCAG AA, mỗi mức rủi ro có cả biểu tượng lẫn chữ, không làm vỡ bố cục trang chat, giữ Shadow DOM, chỉ dùng `textContent`.
 - **Prompt mẫu:**
-  > *"Dùng `frontend-design` tinh chỉnh badge và popover trong `extension/src/content/ui/` (`codebase.md` 4.24–4.25) theo yêu cầu UI ở trên."*
+  > *"Dùng `frontend-design` tinh chỉnh badge và popover trong `extension/src/content/ui/badge.ts` và `badge.css.ts` theo yêu cầu UI ở trên."*
 
   > *"Dùng `frontend-design` làm trang Options: phần đồng ý quyền riêng tư ở trên cùng, tiếng Việt ngắn gọn, công tắc rõ ràng."*
 
@@ -280,6 +281,9 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
   - [ ] Extension chỉ xin quyền `storage` + host permissions cần thiết
   - [ ] `.env`, `HF_TOKEN`, `GSB_API_KEY` không bị commit
   - [ ] Lỗi 422 không trả lại nội dung tin nhắn
+  - [ ] Extension không chứa logic nhận diện (không từ khoá, không chấm điểm); văn bản gửi đi là bản gốc
+  - [ ] Mọi ca trong `test_evasion.py` vẫn đạt; cache server không lưu `ocr_text`
+  - [ ] Client chỉ nhận địa chỉ máy chủ `https://` (trừ localhost), Shadow DOM ở chế độ `closed`
 - **Prompt mẫu:**
   > *"Dùng `security-and-hardening` rà git diff theo checklist bảo mật trong `agent/hackathon_skills.md` Giai đoạn 8. Liệt kê từng mục đạt/chưa đạt kèm dòng code cụ thể."*
 
@@ -305,7 +309,7 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 - **Cài:** `npx skills add jeffallan/claude-skills@devops-engineer -y`
 - **Dùng cho:** Dockerfile server (không OCR cho P0, có OCR cho P1), deploy Hugging Face Spaces hoặc Render.
 - **Prompt mẫu:**
-  > *"Dùng `devops-engineer` tối ưu `server/Dockerfile` (`codebase.md` 5.19): giảm kích thước image, giữ `ARG WITH_OCR`, chạy bằng user không phải root, cổng 7860. Viết hướng dẫn deploy 5 bước."*
+  > *"Dùng `devops-engineer` tối ưu `server/Dockerfile`: giảm kích thước image, giữ `ARG WITH_OCR`, chạy bằng user không phải root, cổng 7860. Viết hướng dẫn deploy 5 bước."*
 
 ### Quy tắc secret
 - Có `.env.example` (chỉ tên biến), `.env` nằm trong `.gitignore`.
