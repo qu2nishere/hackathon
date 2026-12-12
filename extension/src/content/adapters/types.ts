@@ -6,5 +6,4 @@ export interface PlatformAdapter {
   getMessageContainer(): HTMLElement | null;
   findMessageElements(root: Node): HTMLElement[];
   parse(el: HTMLElement): NormalizedMessage | null;
-  getBadgeAnchor(el: HTMLElement): HTMLElement;
 }

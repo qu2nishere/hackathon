@@ -19,10 +19,15 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - [x] Extension không thử lại khi server trả 503; trang cài đặt mở thành tab riêng
 - [x] **Chốt kiến trúc: client mỏng, server quyết định** (ADR 004). Đã cập nhật document.md v2.0, codebase.md, AGENTS.md
 
+- [x] EXT-02/06/07/08/09 — gửi văn bản gốc và href, giới hạn 3 yêu cầu, dùng chung kết quả cho yêu cầu trùng, băm toàn bộ ảnh. Cache phiên chỉ giữ kết quả rút gọn và vị trí link, bỏ URL, ảnh, OCR và QR. Shadow DOM đóng.
+- [x] Side Panel chỉ yêu cầu xem trước từ tab đang hoạt động. Bản cũ có cài đặt mode cần đồng ý lại và bật bảo vệ. Địa chỉ server phải dùng HTTPS, ngoại trừ HTTP trên localhost.
+- [x] BE-13/14 — tiền xử lý v2, trích link dạng chữ và gộp với href. Giới hạn mặc định 300 yêu cầu/phút.
+- [x] 12/12/2026 — Vitest 29 đạt, TypeScript và build Chrome MV3 đạt (extension/dist). Pytest 75 đạt, 1 golden test bỏ qua vì thiếu model trong server/models. Ruff đạt. Extension chưa cấu hình lint riêng.
+
+- [x] 12/12/2026 — Vùng quét cố định 50 tin mới nhất + vạch xanh `ui/scanStartLine.ts` (bỏ kéo/dịch cửa sổ của `windowBar`). Observer chỉ gửi lại tin khi nội dung đổi (hết vòng quét liên tục do avatar/reaction). Messenger: nhận ra tin của mình khi nhãn ẩn "Bạn đã gửi" không phải heading. Vitest 33 đạt.
+
 ## Đang làm
-- [ ] A + B — **triển khai code theo ADR 004** (code mẫu đã kiểm thử nằm trong `document/codebase.md` mục 4–5):
-      A: BE-13 chuẩn hoá chống lách, BE-14 trích link từ văn bản, BE-15 cache + rate limit 300/phút
-      B: EXT-06 bỏ `content/prefilter/`, chỉ lấy href, hàng đợi 3 request, Shadow DOM `closed`, kiểm tra serverUrl
+- [ ] A — BE-15 cache server theo hash, loại dữ liệu nhạy cảm.
 - [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
 
@@ -41,5 +46,6 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 3. A: Dockerfile + deploy HTTPS (BE-07)
 
 ## Ghi chú cho phiên sau
-- Selector DOM đã kiểm tra: (nền tảng — ngày — người)
+- 12/12/2026 — Codex kiểm thử bằng DOM mô phỏng cho Telegram K/A, Discord và Messenger. Chưa kiểm tra trên trang thật. Discord mặc định bỏ qua tin khi không xác định được tài khoản hoặc tác giả. Cần kiểm tra tên hiển thị và biệt danh trên từng máy chủ Discord.
+- Nạp extension/dist trong Chrome, chạy server cùng phiên bản, xác nhận lại quyền, bật bảo vệ trong Side Panel. Kiểm tra tin ngắn, link dạng chữ, ảnh tải muộn, tin của mình, đổi cuộc trò chuyện, rút quyền và mất kết nối.
 - Chưa có model: `/health` báo `model_loaded: false`, `/v1/analyze` trả `model_version: "rules-only"`. Ở chế độ này tin lừa đảo chỉ có chữ chỉ lên tới "Đáng ngờ".

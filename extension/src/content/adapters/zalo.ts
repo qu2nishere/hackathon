@@ -23,5 +23,4 @@ export const zaloAdapter: PlatformAdapter = {
     const id = SELECTORS.idAttrs.map((a) => el.getAttribute(a)).find(Boolean) ?? null;
     return buildMessage('zalo', el, id, text, isIncoming, collectImages(el, SELECTORS.image));
   },
-  getBadgeAnchor: (el) => el,
 };
