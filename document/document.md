@@ -111,7 +111,7 @@ flowchart LR
     NORM[Chuẩn hoá chống lách + trích link từ văn bản]
     RUL[Luật]
     TXT[Text Classifier - ONNX]
-    OCR[OCR - PaddleOCR]
+    OCR[OCR - CRAFT + VietOCR]
     QR[QR Decoder]
     URL[URL Checker]
     FUS[Bộ tổng hợp điểm + lý do]
@@ -174,7 +174,7 @@ flowchart LR
 | Validate dữ liệu | **Pydantic v2** |
 | Chạy model | **ONNX Runtime** (CPU), **tokenizers / transformers** (tokenizer) |
 | Tiền xử lý tiếng Việt | **underthesea** hoặc **pyvi** (tách từ cho PhoBERT) |
-| OCR | **PaddleOCR** (lang=`vi`) |
+| OCR | **CRAFT (EasyOCR) + VietOCR** (`document/ocr.md`) |
 | QR | **pyzbar** (cần `libzbar0`) hoặc **OpenCV** `QRCodeDetector` |
 | Xử lý ảnh | **Pillow**, **numpy** |
 | Kiểm tra link | **httpx**, **tldextract**, **python-whois**, **rapidfuzz** (so khớp tên miền nhái), Google Safe Browsing API v4 |
@@ -619,7 +619,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 ### 8.1. Khởi động
 1. Đọc cấu hình từ `.env` (mục 8.9).
 2. Tải `model.onnx` + tokenizer từ Hugging Face Hub (`HF_MODEL_REPO`) vào `server/models/` nếu chưa có; nạp vào ONNX Runtime session.
-3. Nạp PaddleOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
+3. Nạp OCR: CRAFT + VietOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
 4. Nạp danh sách `brand_domains.json`, `blacklist_domains.txt`, `shorteners.txt`.
 5. `GET /health` chỉ trả `model_loaded: true` khi bước 2 xong.
 
@@ -742,6 +742,10 @@ MODEL_DIR=./models
 MAX_SEQ_LEN=256
 OCR_ENABLED=true
 OCR_LAZY=true
+OCR_MIN_CONFIDENCE=0.5
+OCR_TIMEOUT_S=8
+OCR_MODEL_DIR=./models/vietocr
+OCR_CANVAS_SIZE=960
 GSB_API_KEY=
 WHOIS_ENABLED=true
 RATE_LIMIT=300/minute

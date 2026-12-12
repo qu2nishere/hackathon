@@ -1,4 +1,13 @@
-# requirements-ocr.txt — cài 1 trong 2 (Paddle nhanh/chính xác hơn nhưng nặng)
-paddleocr>=2.8
-paddlepaddle>=2.6
-# easyocr>=1.7            # phương án dự phòng (kéo theo torch CPU)
+# OCR: CRAFT (EasyOCR) tìm vùng chữ + VietOCR nhận dạng.
+# Cài theo đúng thứ tự (PyTorch bản CPU trước, để không kéo vài GB thư viện CUDA):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-ocr.txt
+#   pip install --no-deps vietocr==0.3.13   # kèm phụ thuộc thì ghim pillow==10.2.0, không build được trên Python mới
+#   python scripts/download_vietocr.py      # tải trọng số một lần
+easyocr>=1.7
+einops>=0.6
+gdown>=4.4                # vietocr import gdown khi khởi động (không dùng để tải)
+prefetch_generator>=1.0
+pyyaml>=6
+requests>=2.31            # scripts/download_vietocr.py, vietocr
+tqdm>=4.66                # vietocr

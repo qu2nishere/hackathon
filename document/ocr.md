@@ -1,7 +1,7 @@
 # ĐẶC TẢ CHỨC NĂNG OCR — ScamShield (Server) · Bản VietOCR
 
 > **Phạm vi:** phần server, việc **BE-10** trong `document/plan.md` · **Nhánh:** `feature/ocr`
-> **Ngày:** 12/12/2026 · **Phiên bản:** 2.0 (chuyển từ PaddleOCR sang **CRAFT + VietOCR**)
+> **Ngày:** 12/12/2026 · **Phiên bản:** 2.1 (**CRAFT + VietOCR**, đã đo trên ảnh thật)
 > **Đọc kèm:** `document/document.md` mục 7 (hợp đồng API), 8.2 (pipeline), 8.3 (tiền xử lý) · `docs/adr/004-server-side-decision.md`
 
 ---
@@ -125,6 +125,14 @@ RUN pip install --no-cache-dir -r requirements.txt \
 Trọng số CRAFT của EasyOCR được tải từ GitHub lần chạy đầu tiên (khoảng 80 MB). Muốn tránh tải lúc chạy, gọi `easyocr.Reader(["vi"], recognizer=False)` một lần trong bước build Docker.
 
 ## 6. Code tham khảo
+
+> **Từ bản 2.1, code trong `server/` là bản đúng.** Code dưới đây là thiết kế ban đầu, giữ lại để tham khảo. Khác biệt chính:
+> - Ảnh chụp nghiêng trên 2°: xoay thẳng theo hướng chữ rồi tìm vùng chữ lại.
+> - Viền cắt 2 px thay vì 4 px: 4 px hay dính chữ của vùng bên cạnh.
+> - Dòng dài hơn 512 px (ở chiều cao 32 px) được cắt đôi tại khoảng trắng, thay vì bị bóp nhỏ.
+> - Đọc theo lô và chỉ tính ký tự mới ở mỗi bước. PyTorch dùng tối đa 4 luồng (16 luồng chậm hơn khoảng 5 lần).
+> - Mỗi lúc chỉ đọc một ảnh. Gần hết giờ thì trả phần chữ đã đọc được, không bỏ hết.
+> - `clean_ocr_text` sửa `https:ll` thành `https://`, và không chèn dấu chấm khi dòng sau bắt đầu bằng chữ thường.
 
 > Các đoạn code dưới đây đã chạy kiểm thử trong môi trường ảo (mục 12.1), **trừ phần nạp trọng số VietOCR thật** vì môi trường đó không truy cập được `vocr.vn`. Phần VietOCR được thay bằng bộ nhận dạng giả trong test; CRAFT chạy thật.
 
@@ -480,10 +488,25 @@ Thêm 4 biến mới vào `config.py` (`ocr_min_confidence: float = 0.5`, `ocr_t
 
 Ảnh 1080×1500 với `canvas_size` mặc định của EasyOCR (2560) mất khoảng 6–6,7 giây.
 
+**Số đo cả luồng** (12/12/2026; 33 ảnh chụp tin lừa đảo thật, 2.015 từ gõ tay để đối chiếu; CPU 16 luồng trên laptop, không GPU)
+
+| Cách chạy | Đúng từ | Đúng từ có dấu | p50 | p95 |
+|---|---|---|---|---|
+| Thiết kế ban đầu, `vgg_transformer`, 960 | 89,2% | 87,8% | 4,3 s | 11,7 s |
+| Thiết kế ban đầu, `vgg_seq2seq`, 960 (chạy theo lô) | 85,8% | 83,3% | 3,4 s | 9,2 s |
+| **Bản 2.1, `vgg_transformer`, 960, 4 luồng** | **93,3%** | **92,1%** | 4,1 s | 7,3 s |
+| Bản 2.1, 1280, 4 luồng | 93,0% | 91,7% | 4,7 s | 9,5 s |
+| Bản 2.1, 960, 2 luồng | 93,3% | 92,1% | 6,1 s | 10,8 s |
+| Bản 2.1, 720, 2 luồng | 92,1% | 90,9% | 4,4 s | 8,2 s |
+
+- RAM đỉnh của riêng OCR: khoảng 1,5 GB (960), 1,2 GB (720), 2,2 GB (1280).
+- **Chưa đạt chỉ tiêu p95 ≤ 5 giây** với ảnh nhiều chữ. Gói deploy 2 vCPU nên đặt `OCR_CANVAS_SIZE=720`.
+- Các thông số được chọn trên chính 33 ảnh này, nên độ chính xác trên ảnh mới có thể thấp hơn.
+- PaddleOCR 3.8 (PP-OCRv6) chưa so được: oneDNN báo lỗi trên máy đo, tắt đi thì quá chậm để chạy hết bộ ảnh.
+
 **RAM đo được** (gói PyTorch có CUDA, bản CPU có thể nhẹ hơn): khoảng 0,7 GB sau khi nạp PyTorch, 1,2 GB sau khi nạp CRAFT, **đỉnh 1,6 GB khi chạy**. Chưa tính VietOCR và phần lõi server.
 
 **Hệ quả**
-- **Chưa đo thời gian VietOCR nhận dạng.** Mỗi vùng chữ là một lần chạy model, poster 6–10 dòng có thể thêm vài giây. Phải đo ở việc số 5, mục 13.
 - Tổng RAM server khi bật OCR **có thể vượt 2 GB**, tức vượt chỉ tiêu NFR-4 trong `document.md`. Kiểm tra giới hạn RAM của gói deploy trước khi chọn. Gói càng ít RAM thì càng nên chạy OCR thành một dịch vụ riêng, hoặc để OCR ở mức P1 và demo bằng máy local.
 - Nếu chậm, giảm lần lượt: `OCR_CANVAS_SIZE` xuống 720 → chuyển `vgg_seq2seq` → giới hạn chỉ OCR ảnh đầu tiên của mỗi tin.
 
@@ -716,17 +739,17 @@ EOF
 
 | # | Việc | File | Tiến độ | Ghi chú |
 |---|---|---|---|---|
-| 1 | Thêm `clean_ocr_text` + test | `preprocess.py`, `tests/test_ocr_clean.py` | ⬜ | Code ở mục 6.2 và 12.1, đã chạy |
-| 2 | Thay `ocr.py` bằng bản CRAFT + VietOCR + test | `ocr.py`, `tests/test_ocr_engine.py` | ⬜ | Code ở mục 6.1, đã chạy với CRAFT thật + bộ nhận dạng giả |
-| 3 | Thêm 4 biến cấu hình | `config.py`, `.env.example` | ⬜ | Mục 8 |
-| 4 | Cập nhật `requirements-ocr.txt`, `Dockerfile`; thêm `*.pth` vào `.gitignore` | | ⬜ | Mục 5.4. Dùng PyTorch bản CPU |
-| 5 | **Tải trọng số VietOCR, đo thời gian và RAM thật** | `scripts/download_vietocr.py` | ⬜ | **Làm đầu tiên.** Quyết định `vgg_transformer` hay `vgg_seq2seq`, và `OCR_CANVAS_SIZE` |
+| 1 | Thêm `clean_ocr_text` + test | `preprocess.py`, `tests/test_ocr_clean.py` | ✅ | Code ở mục 6.2 và 12.1, đã chạy |
+| 2 | Thay `ocr.py` bằng bản CRAFT + VietOCR + test | `ocr.py`, `tests/test_ocr_engine.py` | ✅ | Code ở mục 6.1, đã chạy với CRAFT thật + bộ nhận dạng giả |
+| 3 | Thêm 4 biến cấu hình | `config.py`, `.env.example` | ✅ | Mục 8 |
+| 4 | Cập nhật `requirements-ocr.txt`, `Dockerfile`; thêm `*.pth` vào `.gitignore` | | ✅ | Mục 5.4. Dùng PyTorch bản CPU |
+| 5 | **Tải trọng số VietOCR, đo thời gian và RAM thật** | `scripts/download_vietocr.py` | ✅ | **Làm đầu tiên.** Quyết định `vgg_transformer` hay `vgg_seq2seq`, và `OCR_CANVAS_SIZE` |
 | 6 | Đẩy `models/vietocr/` lên Hugging Face Hub | | ⬜ | Deploy không phụ thuộc `vocr.vn` |
 | 7 | Chạy bộ ảnh mục 12.2, điền bảng | `qkhoa/ocr_samples/` | ⬜ | |
 | 8 | Tinh chỉnh `W_IMAGE` nếu báo nhầm poster hợp pháp | `fusion.py` | ⬜ | Chỉ đổi khi có số liệu từ mục 12.2 |
 | 9 | Trích link từ chữ OCR | `pipeline.py` | ⬜ | Làm cùng lúc áp ADR 004 (BE-14) |
 | 10 | Test chung với Extension (EXT-11) | — | ⬜ | Ảnh khác nguồn có thể bị trình duyệt chặn khi chuyển base64 |
-| 11 | Cập nhật `document/plan.md` dòng BE-10 và chỉ tiêu RAM/thời gian trong `document.md` | | ⬜ | Đổi PaddleOCR → CRAFT + VietOCR |
+| 11 | Cập nhật `document/plan.md` dòng BE-10 và chỉ tiêu RAM/thời gian trong `document.md` | | ✅ | Đổi PaddleOCR → CRAFT + VietOCR |
 
 ## 14. Ngoài phạm vi (ghi vào hướng phát triển trên slide)
 - Huấn luyện thêm model trên dữ liệu poster (`source=ocr`): sửa `clean.py`, `split.py`, `evaluate.py`, giả lập nhiễu OCR, thu thập poster thật.
@@ -737,5 +760,6 @@ EOF
 ## 15. Nhật ký thay đổi
 | Ngày | Phiên bản | Nội dung |
 |---|---|---|
+| 12/12/2026 | 2.1 | Cài đặt vào server, đo trên 33 ảnh thật, chọn `vgg_transformer` + 960. Các thay đổi so với thiết kế: đầu mục 6 |
 | 12/12/2026 | 2.0 | Chuyển engine từ PaddleOCR sang **CRAFT (EasyOCR) + VietOCR**. Thêm cách tải trước trọng số, số đo hiệu năng CRAFT, 4 biến cấu hình mới, test engine. Nới chỉ tiêu thời gian lên 5 giây/ảnh |
 | 12/12/2026 | 1.0 | Bản đầu, dùng PaddleOCR |
