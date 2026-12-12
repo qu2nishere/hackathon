@@ -99,3 +99,5 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 | 12/12 11:21 | Lọc 250 tin chat đời thường do AI viết từ bộ Thormia (MIT) ra `synthetic_chat.csv`: **chỉ cho train**, tính vào trần 40% synthetic. Vẫn cần chat thật cho val/test |
 | Sau 11:21 | A bỏ 7 tin ký tự vô nghĩa, chốt 4 tin mời gọi nhạy cảm qua Telegram là scam (`romance`). 103 dòng còn cờ: giữ nhãn nháp, train thử rồi xem lại theo lỗi của model |
 | Sau 11:35 | Thêm cột `train_only` vào 4 file dữ liệu, `clean.py` và `split.py`: tin nháp và tin nghi máy sinh được học nhưng không vào val/test. Baseline thử: val F1 0,92 (precision 0,86, recall 1,00, chỉ 49 tin scam). Còn báo nhầm chat ngắn đời thường: cần chat thật |
+| 12/12 13:29 | Che thêm thông tin cá nhân còn sót. Đã chia dữ liệu bản 1 (train 2.176 / val 320 / test 323), đẩy lên repo Hugging Face riêng tư |
+| 12/12 13:29 | `.gitignore` chặn thêm `processed/` và mọi CSV/JSONL trong `training/data/` |

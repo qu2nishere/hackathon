@@ -1,6 +1,6 @@
 # KẾ HOẠCH & TIẾN ĐỘ DỰ ÁN — ScamShield (Hackathon 2026)
 
-> **Cập nhật lần cuối:** 12/12/2026 11:45
+> **Cập nhật lần cuối:** 12/12/2026 13:29
 > **Đọc kèm:** [document.md](document.md) (đặc tả, backlog mục 14.3) · [ke-hoach-ml-2-nguoi.md](ke-hoach-ml-2-nguoi.md) (lịch chi tiết nhóm model) · [codebase.md](codebase.md) (code mẫu đã kiểm thử) · [../PROGRESS.md](../PROGRESS.md) (ghi chú bàn giao từng phiên)
 
 ---
@@ -37,7 +37,7 @@
 |---|---:|---:|---:|---:|---:|---:|---|
 | **Extension** | 1 | 13 | 0 | 4 | 0 | 18 | Code khung chạy được trong Chrome với trang giả lập; selector chưa kiểm tra trên trang thật; chưa chuyển sang ADR 004 |
 | **Server** | 5 | 6 | 0 | 6 | 1 | 18 | 34 test đạt; chưa chuyển sang ADR 004; chưa deploy; chờ baseline |
-| **Kaggle / Model** | 2 | 0 | 2 | 17 | 0 | 21 | Đã có bộ script; đang thu thập dữ liệu; `processed/` còn trống |
+| **Kaggle / Model** | 2 | 0 | 6 | 13 | 0 | 21 | Đã có bộ script và dữ liệu bản 1 (bàn giao riêng, không nằm trên git); còn thiếu chat đời thường thật |
 
 ### 1.2. Mốc chung
 | Mốc | Nội dung | Hạn | Extension | Server | Model | Trạng thái |
@@ -137,14 +137,14 @@
 | ML-01 | Chốt quy tắc gán nhãn, cột CSV | P0 | — | T+0.5 | ✅ | `LABELING_GUIDE.md`, `template.csv` | |
 | ML-02 | Kiểm tra Kaggle bật được GPU và Internet | P0 | — | T+0.5 | ⬜ | Notebook chạy được `nvidia-smi` và `git clone` | Điền kết quả |
 | ML-03 | Script pipeline: `clean`, `split`, `train_baseline`, `train_visobert`, `evaluate`, `export_onnx`, `import_sms`, `dry_run` | P0 | BE-02 | T+2 | ✅ | Script chạy được, dùng `preprocess` của server | Đã đẩy lên (`24d507e`) |
-| ML-04 | Nhập dataset SMS thật (CC BY 4.0) + gán lại nhãn | P0 | ML-03 | T+6 | 🔄 | Dữ liệu trong `training/data/raw/`, có `source` và `category` | Ghi license vào `MODEL_CARD.md` |
-| ML-05 | Thu thập scam (mục tiêu 400, tối thiểu 250) | P0 | ML-01 | T+7 | 🔄 | Đủ chỉ tiêu theo từng loại (bảng mục 4 kế hoạch ML) | **Điểm kiểm tra T+2**: cần khoảng 100 scam, dưới 60 thì chuyển sang mức tối thiểu |
-| ML-06 | Thu thập normal + hard negative (mục tiêu 500, tối thiểu 350) | P0 | ML-01 | T+6 | ⬜ | Hard negative ≥ 20% số tin normal | Không cắt nhóm hard negative |
+| ML-04 | Nhập dataset SMS thật (CC BY 4.0) + gán lại nhãn | P0 | ML-03 | T+6 | 🔄 | Dữ liệu trong `training/data/raw/`, có `source` và `category` | Đã gán nhãn nháp 694 tin, 103 tin còn cờ cần xem. License CC BY 4.0, chưa ghi vào `MODEL_CARD.md` |
+| ML-05 | Thu thập scam (mục tiêu 400, tối thiểu 250) | P0 | ML-01 | T+7 | 🔄 | Đủ chỉ tiêu theo từng loại (bảng mục 4 kế hoạch ML) | Đã có 104 tin từ web + 665 tin từ dataset SMS. Khoảng 380 tin nghi máy sinh, chỉ dùng cho train · **Điểm kiểm tra T+2**: cần khoảng 100 scam, dưới 60 thì chuyển sang mức tối thiểu |
+| ML-06 | Thu thập normal + hard negative (mục tiêu 500, tối thiểu 350) | P0 | ML-01 | T+6 | 🔄 | Hard negative ≥ 20% số tin normal | Đã có khoảng 1.900 tin thường, 1.372 hard negative. **Thiếu chat đời thường thật**, cần thêm 200–300 tin · Không cắt nhóm hard negative |
 | ML-07 | Gán nhãn chéo 100 mẫu chung, xử lý bất đồng | P0 | ML-05, 06 | T+7 | ⬜ | Cohen's kappa ≥ 0.8 | |
 | ML-08 | Baseline thử giao server | P0 | ML-03 | T+3 | ⬜ | `baseline.joblib` giao cho Server, server nạp được | Chưa cần chính xác, chỉ để Server test BE-03 |
-| ML-09 | Lọc trùng, gán `group_id` | P0 | ML-05, 06 | T+7 | ⬜ | Tin gần giống nhau chung `group_id` | |
-| ML-10 | Kiểm tra ẩn danh toàn bộ dữ liệu | P0 | ML-09 | T+8 | ⬜ | Không còn tên thật, số điện thoại, số tài khoản thật | Không đưa dữ liệu thô lên GitHub |
-| ML-11 | Chia tập, **khoá tập test** | P0 | ML-10 | T+8 | ⬜ | `train/val/test.csv`; test chỉ có dữ liệu thật | Test chỉ chạy **một lần** ở T+18 |
+| ML-09 | Lọc trùng, gán `group_id` | P0 | ML-05, 06 | T+7 | 🔄 | Tin gần giống nhau chung `group_id` | Đã chạy `clean.py` trên dữ liệu bản 1: 2.819 tin, 2.362 nhóm |
+| ML-10 | Kiểm tra ẩn danh toàn bộ dữ liệu | P0 | ML-09 | T+8 | 🔄 | Không còn tên thật, số điện thoại, số tài khoản thật | Đã quét và che bản 1, vẫn cần người đọc lại · Không đưa dữ liệu thô lên GitHub |
+| ML-11 | Chia tập, **khoá tập test** | P0 | ML-10 | T+8 | 🔄 | `train/val/test.csv`; test chỉ có dữ liệu thật | Đã chia bản 1: train 2.176 / val 320 / test 323. Chưa khoá vì còn thêm chat thật · Test chỉ chạy **một lần** ở T+18 |
 
 ### 4.2. Huấn luyện (hạn T+13)
 | Mã | Việc | Ưu tiên | Phụ thuộc | Hạn | Tiến độ | Tiêu chí xong | Ghi chú |
@@ -204,3 +204,4 @@
 | Thời điểm | Thay đổi |
 |---|---|
 | 12/12/2026 11:45 | Tạo kế hoạch. Tình trạng ghi theo repo lúc này: nhánh `develop` tại `5e7a92b` (đã merge tài liệu ADR 004 và script ML `24d507e`; code chưa chuyển sang ADR 004; `training/data/processed/` trống; `server/models/` trống; `extension/tests/fixtures/` trống) |
+| 12/12/2026 13:29 | Cập nhật phần dữ liệu (ML-04 đến ML-11). `.gitignore` chặn thêm mọi CSV/JSONL trong `training/data/`, trừ `template.csv` |
