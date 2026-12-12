@@ -36,9 +36,10 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
 
-- [x] Thử nghiệm phát hiện ảnh AI (CLIP ViT-B/16 + linear probe). GenImage AUC 0.994; với ảnh ChatGPT/Gemini vs ảnh
-      thật VN: ngưỡng 0.711 giữ báo nhầm 5%, bắt được ~50–57%. Dùng làm tín hiệu phụ. ONNX FP32 ~100 ms/ảnh CPU.
-      Báo cáo: `document/ai-image-detection-report.md`. **Chưa tích hợp server** (P2, sau OCR/QR).
+- [x] Thử nghiệm phát hiện ảnh AI (CLIP ViT-B/16 + linear probe), train trên GenImage + ảnh chụp + banner quảng cáo.
+      Ngưỡng 0.891 (báo nhầm ≤ 5% ảnh thật, ~1% banner thật): bắt được ~49–64% ảnh chụp AI, ~48–54% banner AI
+      (ChatGPT/Gemini). Dùng làm tín hiệu phụ. ONNX FP32 ~93 ms/ảnh CPU. Báo cáo: `document/ai-image-detection-report.md`.
+      **Chưa tích hợp server** (P2, sau OCR/QR).
 
 ## Blockers
 - (none)
