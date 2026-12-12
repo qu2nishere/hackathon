@@ -11,7 +11,7 @@ Kế hoạch: [plan.md](plan.md). Cập nhật cuối mỗi lượt, khoảng 1 
 | 0. Hướng dẫn gán nhãn, file mẫu, tìm dataset | | ✅ Xong | 12/12 10:13 |
 | 1. Sheet và form | 11:00 | ⬜ Chưa | |
 | 2. Thu thập 150 scam | 14:35 | 🟡 Đang làm | |
-| 3. Gán lại nhãn dataset | 16:45 | ⬜ Chưa | |
+| 3. Gán lại nhãn dataset | 16:45 | 🟡 Có nhãn nháp, chờ người duyệt | |
 | 4. Gán chung, kappa | 17:15 | ⬜ Chưa | |
 | 5. Bàn giao cho B | 17:40 | ⬜ Chưa | |
 | 6. Synthetic | 20:05 | ⬜ Chưa | |
@@ -61,7 +61,7 @@ Ký hiệu: ⬜ Chưa · 🟡 Đang làm · ✅ Xong · ❌ Bỏ (ghi lý do ở
 | 16:15 | 560 | |
 | 16:45 | Hết | |
 
-Kết quả: scam ___ · normal ___ · bỏ ___
+Nhãn nháp do AI gán (chưa duyệt): scam 661 · normal 27 · đề nghị bỏ 13 · cần xem 114 dòng
 
 ## Bước 4. Gán chung
 
@@ -94,3 +94,5 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 | 12/12 10:55 | Thiếu chat đời thường: cần xuất thêm từ Zalo/Messenger của nhóm |
 | 12/12 11:05 | Thêm đợt 2 (gõ văn bản thuê, mã mời ngân hàng, "tặng vốn"): tổng 104 tin scam, 36 tin cần xem lại |
 | 12/12 11:05 | Kẻ lừa chèn dấu chấm/phẩy giữa chữ để né bộ lọc. Đề nghị B thêm bước gỡ dấu vào `preprocess.py`, sau bước thay URL. Thử nghiệm: đúng 5/5 tin có chèn dấu, sửa nhầm 3/1.855 tin thường |
+| Sau 11:05 | Gán nháp 701 tin dataset. Cột `annotator` ghi `AI-nhap`, đổi thành `A` sau khi duyệt |
+| Sau 11:05 | 364/661 tin scam của dataset nghi do máy sinh: không đưa vào val/test. 92 tin khác là spam cờ bạc bị làm nhiễu chữ |
