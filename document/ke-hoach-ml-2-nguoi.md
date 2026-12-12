@@ -48,6 +48,8 @@ Số mẫu, giờ và tốc độ là ước lượng, sẽ chỉnh ở điểm 
 
 ## 4. Chỉ tiêu thu thập
 
+> **Cập nhật:** đã tìm được dataset SMS thật, giấy phép CC BY 4.0. Phần tự thu thập giảm còn khoảng 350 tin; thời gian còn lại dùng để gán lại nhãn dataset. Làm theo [LABELING_GUIDE.md](../training/data/LABELING_GUIDE.md) mục 3. Bảng dưới là mức phủ tối thiểu mỗi loại sau khi gộp hai nguồn.
+
 Ưu tiên các loại có trong kịch bản demo, không phản ánh tỉ lệ thực tế.
 
 | Scam | Số mẫu | | Normal | Số mẫu |
