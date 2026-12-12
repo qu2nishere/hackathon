@@ -17,8 +17,8 @@ async def analyze(
 ) -> AnalyzeResponse:
     if not req.text.strip() and not req.links and not req.images:
         raise AppError(400, "EMPTY_INPUT", "Cần ít nhất một trong text, links hoặc images.")
-    if req.text.strip() and not res.classifier.ready:
-        raise AppError(503, "MODEL_NOT_READY", "Model chưa sẵn sàng.")
+    # Chưa có model văn bản → vẫn phân tích bằng luật + kiểm tra link + OCR/QR (chế độ rules-only),
+    # không trả 503, để extension luôn nhận được kết quả có ích.
     return await run_pipeline(req, res)
 
 

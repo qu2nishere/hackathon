@@ -80,6 +80,6 @@ fi
 echo "=============================="
 npx -y skills list || true
 echo ""
-echo "👉 Nhớ commit .agents/skills và skills-lock.json để cả nhóm dùng chung."
+echo "👉 Skill chỉ cài trên máy này (đã nằm trong .gitignore). Đồng đội tự chạy script này trên máy của họ."
 
 ((${#failed[@]} == 0))

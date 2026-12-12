@@ -14,7 +14,8 @@ async function analyzeWithRetry(serverUrl: string, payload: AnalyzeRequest): Pro
     return await postAnalyze(serverUrl, payload);
   } catch (e) {
     const status = e instanceof ApiError ? e.status : 0;
-    const retryable = status === 0 || status >= 500;
+    // Thử lại khi mất mạng/timeout (0) hoặc lỗi máy chủ tạm thời; 503 (chưa sẵn sàng) thì không.
+    const retryable = status === 0 || (status >= 500 && status !== 503);
     if (!retryable) throw e;
     await sleep(RETRY_DELAY_MS);
     return postAnalyze(serverUrl, payload);

@@ -22,3 +22,15 @@ def test_blacklist_overrides():
 def test_category_from_rules():
     hit = RuleHit("RULE_JOB_OFFER", "…", 0.25, "fake_job")
     assert fuse(TextResult(0.9, "other_scam", 0.0), [], [], [hit]).category == "fake_job"
+
+
+def test_rules_only_mode_raises_rule_weight():
+    hit = RuleHit("RULE_OTP_REQUEST", "…", 0.35, "phishing_account")
+    assert fuse(None, [], [], [hit]).risk_level == "safe"                      # có model: luật chỉ là phụ
+    assert fuse(None, [], [], [hit], rules_only=True).risk_level == "suspicious"
+
+
+def test_rules_only_never_dangerous_from_rules_alone():
+    hits = [RuleHit("RULE_OTP_REQUEST", "…", 0.35), RuleHit("RULE_FEE_REQUEST", "…", 0.25),
+            RuleHit("RULE_URGENCY", "…", 0.1)]
+    assert fuse(None, [], [], hits, rules_only=True).risk_level == "suspicious"

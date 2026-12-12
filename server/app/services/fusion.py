@@ -8,6 +8,10 @@ from app.services.url_checker import SCORES
 # Trọng số & ngưỡng — PHẢI tinh chỉnh lại trên tập validation và ghi vào training/MODEL_CARD.md
 W_TEXT, W_IMAGE, W_URL, W_RULES = 0.85, 0.7, 0.85, 0.5
 T_SUSPICIOUS, T_DANGEROUS = 0.40, 0.75
+# Chế độ rules-only (server chưa có model văn bản): luật là tín hiệu văn bản duy nhất nên được tính đủ
+# trọng số, và hạ ngưỡng "đáng ngờ" để tin có dấu hiệu mạnh (đòi OTP, giả danh công an…) không bị bỏ qua.
+# Không có model thì luật chỉ đẩy tới mức "đáng ngờ"; mức "nguy hiểm" vẫn cần link xấu hoặc model.
+W_RULES_ONLY, T_SUSPICIOUS_RULES_ONLY = 1.0, 0.30
 
 CATEGORY_LABEL = {
     "impersonation_bank": "giả danh ngân hàng", "impersonation_authority": "giả danh cơ quan chức năng",
@@ -76,7 +80,9 @@ def _url_reasons(urls: list[UrlAnalysis]) -> list[Reason]:
 
 
 def fuse(text: TextResult | None, images: list[ImageAnalysis], urls: list[UrlAnalysis],
-         rule_hits: list[RuleHit]) -> FusionResult:
+         rule_hits: list[RuleHit], rules_only: bool = False) -> FusionResult:
+    w_rules = W_RULES_ONLY if rules_only else W_RULES
+    t_suspicious = T_SUSPICIOUS_RULES_ONLY if rules_only else T_SUSPICIOUS
     p_text = text.scam_probability if text else 0.0
     p_image = max((i.scam_probability for i in images), default=0.0)
     p_url = max((u.risk_score for u in urls), default=0.0)
@@ -87,12 +93,12 @@ def fuse(text: TextResult | None, images: list[ImageAnalysis], urls: list[UrlAna
         - (1 - W_TEXT * p_text)
         * (1 - W_IMAGE * p_image)
         * (1 - W_URL * p_url)
-        * (1 - W_RULES * p_rules)
+        * (1 - w_rules * p_rules)
     )
     if any(f in ("BLACKLISTED", "SAFE_BROWSING") for u in urls for f in u.flags):
         score = max(score, 0.95)
     score = round(min(1.0, score), 3)
-    level = "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= T_SUSPICIOUS else "safe"
+    level = "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= t_suspicious else "safe"
 
     # Category
     if level == "safe":

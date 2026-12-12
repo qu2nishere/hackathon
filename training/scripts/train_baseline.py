@@ -1,61 +1,137 @@
-"""TF-IDF + Logistic Regression → server/models/baseline.joblib + metrics."""
+"""Train TF-IDF (char + word) + LogisticRegression baseline and export baseline.joblib.
+
+IMPORTANT for server compatibility:
+- baseline.joblib contains ONLY pure scikit-learn objects (FeatureUnion + LogisticRegression),
+  with NO custom Python functions inside, so server can safely joblib.load() regardless of module path.
+- Server MUST call preprocess(text) before passing [clean_text] to model.predict_proba().
+"""
+
+from __future__ import annotations
+
+import argparse
 import json
+from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
-from _paths import DATA, SERVER_MODELS
+import sklearn
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import classification_report, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.pipeline import FeatureUnion, Pipeline
 
-from app.services.preprocess import clean_text, remove_diacritics
+from evaluate import evaluate_model_on_df, save_predictions
+from preprocess import PREPROCESS_VERSION, preprocess
 
 
-def load(split: str) -> tuple[list[str], list[int], pd.DataFrame]:
-    df = pd.read_csv(DATA / "processed" / f"{split}.csv")
-    return df["text"].astype(str).map(clean_text).tolist(), df["label"].tolist(), df
+def build_baseline_pipeline(min_df: int = 2, c_value: float = 1.0) -> Pipeline:
+    """Build pure-sklearn TF-IDF (char_wb 2-5 + word 1-2) + LogisticRegression pipeline."""
+    features = FeatureUnion(
+        transformer_list=[
+            (
+                "char_tfidf",
+                TfidfVectorizer(
+                    analyzer="char_wb",
+                    ngram_range=(2, 5),
+                    min_df=min_df,
+                    sublinear_tf=True,
+                    lowercase=False,
+                ),
+            ),
+            (
+                "word_tfidf",
+                TfidfVectorizer(
+                    analyzer="word",
+                    ngram_range=(1, 2),
+                    min_df=min_df,
+                    sublinear_tf=True,
+                    lowercase=False,
+                    token_pattern=r"(?u)<[A-Z]+>|\b\w+\b",
+                ),
+            ),
+        ]
+    )
+
+    clf = LogisticRegression(
+        C=c_value,
+        class_weight="balanced",
+        max_iter=2000,
+        random_state=42,
+    )
+
+    return Pipeline([("features", features), ("clf", clf)])
 
 
-def metrics(y, prob, threshold=0.5) -> dict:
-    pred = [int(p >= threshold) for p in prob]
-    return {"f1": f1_score(y, pred), "precision": precision_score(y, pred), "recall": recall_score(y, pred),
-            "roc_auc": roc_auc_score(y, prob), "confusion_matrix": confusion_matrix(y, pred).tolist()}
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Train TF-IDF + LogisticRegression baseline.")
+    parser.add_argument("--train", required=True, help="Path to train.csv")
+    parser.add_argument("--val", required=True, help="Path to val.csv")
+    parser.add_argument(
+        "--test",
+        default=None,
+        help="Optional path to test.csv (ONLY pass at T+18 model lock!).",
+    )
+    parser.add_argument("--out-dir", required=True, help="Output directory for baseline artifacts.")
+    parser.add_argument("--min-df", type=int, default=2, help="min_df for TfidfVectorizer (default: 2).")
+    parser.add_argument("--c", type=float, default=1.0, help="Inverse regularization C (default: 1.0).")
+    parser.add_argument("--threshold", type=float, default=0.5, help="Classification threshold (default: 0.5).")
+    args = parser.parse_args()
 
+    train_df = pd.read_csv(args.train, dtype=str, keep_default_na=False)
+    val_df = pd.read_csv(args.val, dtype=str, keep_default_na=False)
 
-def main() -> None:
-    x_train, y_train, _ = load("train")
-    x_val, y_val, _ = load("val")
-    x_test, y_test, test_df = load("test")
+    X_train = [preprocess(t) for t in train_df["text"].tolist()]
+    y_train = train_df["label"].astype(int).to_numpy()
 
-    pipe = Pipeline([
-        ("features", FeatureUnion([
-            ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), min_df=2, sublinear_tf=True)),
-            ("word", TfidfVectorizer(analyzer="word", ngram_range=(1, 2), min_df=2, sublinear_tf=True)),
-        ])),
-        ("clf", LogisticRegression(class_weight="balanced", max_iter=2000, C=4.0)),
-    ])
-    pipe.fit(x_train, y_train)
+    pipeline = build_baseline_pipeline(min_df=args.min_df, c_value=args.c)
+    pipeline.fit(X_train, y_train)
 
-    result = {
-        "val": metrics(y_val, pipe.predict_proba(x_val)[:, 1]),
-        "test": metrics(y_test, pipe.predict_proba(x_test)[:, 1]),
+    def predict_proba_fn(clean_texts: list[str]) -> np.ndarray:
+        return pipeline.predict_proba(clean_texts)[:, 1]
+
+    val_metrics, val_preds = evaluate_model_on_df(
+        val_df, predict_proba_fn, threshold=args.threshold
+    )
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    model_path = out_dir / "baseline.joblib"
+    joblib.dump(pipeline, model_path)
+    (out_dir / "preprocess_version.txt").write_text(PREPROCESS_VERSION + "\n", encoding="utf-8")
+    save_predictions(val_preds, out_dir / "val_predictions_baseline.csv")
+
+    report: dict[str, object] = {
+        "model_type": "tfidf_logreg_baseline",
+        "sklearn_version": sklearn.__version__,
+        "joblib_version": joblib.__version__,
+        "hyperparameters": {"min_df": args.min_df, "C": args.c, "class_weight": "balanced"},
+        "train_samples": len(train_df),
+        "val": val_metrics,
     }
-    hard = test_df["is_hard_negative"] == 1
-    if hard.any():
-        hn_prob = pipe.predict_proba([x_test[i] for i in hard[hard].index])[:, 1]
-        result["test_hard_negative_false_positive_rate"] = float((hn_prob >= 0.5).mean())
-    no_accent = [clean_text(remove_diacritics(t)) for t in test_df["text"].astype(str)]
-    result["test_no_diacritics"] = metrics(y_test, pipe.predict_proba(no_accent)[:, 1])
 
-    print(classification_report(y_test, pipe.predict(x_test), target_names=["normal", "scam"]))
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.test:
+        test_df = pd.read_csv(args.test, dtype=str, keep_default_na=False)
+        test_metrics, test_preds = evaluate_model_on_df(
+            test_df, predict_proba_fn, threshold=args.threshold
+        )
+        report["test"] = test_metrics
+        save_predictions(test_preds, out_dir / "test_predictions_baseline.csv")
 
-    SERVER_MODELS.mkdir(parents=True, exist_ok=True)
-    joblib.dump(pipe, SERVER_MODELS / "baseline.joblib")
-    (SERVER_MODELS / "baseline_metrics.json").write_text(json.dumps(result, indent=2))
-    print(f"Đã lưu {SERVER_MODELS / 'baseline.joblib'}")
+    metrics_path = out_dir / "metrics_baseline.json"
+    metrics_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print("=== BASELINE TRAINING DONE ===")
+    print(f"  Model saved   : {model_path}")
+    print(f"  Val F1 (scam) : {val_metrics['overall']['f1_scam']}")
+    print(f"  Val Precision : {val_metrics['overall']['precision_scam']}")
+    print(f"  Val Recall    : {val_metrics['overall']['recall_scam']}")
+    print(f"  Val HardNeg FP: {val_metrics['hard_negatives']}")
+    print(f"  Val No-Accent : {val_metrics['no_accent']['f1_scam']}")
+    if args.test:
+        print(f"  Test F1 (scam): {report['test']['overall']['f1_scam']}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
