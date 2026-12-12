@@ -26,6 +26,9 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
 
+- [x] Thử nghiệm phát hiện ảnh AI (CLIP ViT-B/16 + linear probe) — AUC 0.994 trên ảnh nén kiểu chat, ONNX FP32
+      ~96 ms/ảnh CPU. Báo cáo: `document/ai-image-detection-report.md`. **Chưa tích hợp server** (P2, sau OCR/QR).
+
 ## Blockers
 - (none)
 
