@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing';
-import { telegramAdapter } from '@/content/adapters/telegram';
+import { zaloAdapter } from '@/content/adapters/zalo';
 import { prepareCollected, prepareMessage } from '@/content/pipeline';
 import { DEFAULT_SETTINGS } from '@/lib/settings';
+import { zaloRow } from './zaloRow';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -10,34 +11,28 @@ afterEach(() => {
 });
 
 it('collects the original content with no DOM identifiers and never contacts the server or touches the chat DOM', async () => {
-  history.pushState({}, '', '/k/');
-  document.body.innerHTML = '<div class="bubble is-in" data-mid="111"><div class="message"> a  </div></div>';
-  const msg = telegramAdapter.parse(document.body.firstElementChild as HTMLElement)!;
+  document.body.innerHTML = zaloRow('111', ' a  ');
+  const msg = zaloAdapter.parse(document.querySelector<HTMLElement>('[data-component="message-content-view"]')!)!;
   const settings = { ...DEFAULT_SETTINGS, consentGiven: true, enabled: true };
   const send = vi.spyOn(fakeBrowser.runtime, 'sendMessage');
   const payload = await prepareMessage(msg, settings);
-  expect(payload).toEqual({ text: ' a  ', links: [], images: [], platform: 'telegram', lang: 'vi', client: { version: '0.1.0' } });
+  expect(payload).toEqual({ text: 'a', links: [], images: [], platform: 'zalo', lang: 'vi', client: { version: '0.1.0' } });
   expect(send).not.toHaveBeenCalled();
   expect(msg.element.querySelector('[class^="scamshield"]')).toBeNull();
   expect(msg.element.style.outline).toBe('');
 });
 
 it('never collects own messages', async () => {
-  history.pushState({}, '', '/k/');
-  document.body.innerHTML = '<div class="bubble is-out" data-mid="112"><div class="message">hi</div></div>';
-  const msg = telegramAdapter.parse(document.body.firstElementChild as HTMLElement)!;
+  document.body.innerHTML = zaloRow('112', 'hi', false);
+  const msg = zaloAdapter.parse(document.querySelector<HTMLElement>('[data-component="message-content-view"]')!)!;
   const settings = { ...DEFAULT_SETTINGS, consentGiven: true, enabled: true };
   expect(await prepareMessage(msg, settings)).toBeNull();
 });
 
 it('merges collected messages from the green line down, in order, and drops own messages', async () => {
-  history.pushState({}, '', '/k/');
-  document.body.innerHTML = [
-    '<div class="bubble is-in" data-mid="1"><div class="message">tin 1</div></div>',
-    '<div class="bubble is-out" data-mid="2"><div class="message">của tôi</div></div>',
-    '<div class="bubble is-in" data-mid="3"><div class="message">tin 3</div></div>',
-  ].join('');
-  const msgs = [...document.body.children].map((el) => telegramAdapter.parse(el as HTMLElement)!);
+  document.body.innerHTML = [zaloRow('1', 'tin 1'), zaloRow('2', 'của tôi', false), zaloRow('3', 'tin 3')].join('');
+  const msgs = [...document.querySelectorAll<HTMLElement>('[data-component="message-content-view"]')]
+    .map((el) => zaloAdapter.parse(el)!);
   const settings = { ...DEFAULT_SETTINGS, consentGiven: true, enabled: true };
   const data = await prepareCollected(msgs, settings);
   expect(data?.payload.text).toBe('tin 1\ntin 3');

@@ -10,11 +10,11 @@ export interface PlatformMeta {
 export const PLATFORM_LIST: PlatformMeta[] = [
   { key: 'zalo', label: 'Zalo', desc: 'chat.zalo.me' },
   { key: 'messenger', label: 'Messenger', desc: 'messenger.com & Facebook' },
-  { key: 'telegram', label: 'Telegram', desc: 'web.telegram.org' },
+  { key: 'instagram', label: 'Instagram', desc: 'instagram.com/direct' },
   { key: 'discord', label: 'Discord', desc: 'discord.com' },
 ];
 
-/** Biểu tượng chuẩn hiện hành cho 4 nền tảng trò chuyện. */
+/** Biểu tượng của 4 nền tảng trò chuyện được hỗ trợ. */
 export function PlatformIcon({ platform, size = 24 }: { platform: Platform; size?: number }) {
   const uid = useId();
   switch (platform) {
@@ -67,16 +67,33 @@ export function PlatformIcon({ platform, size = 24 }: { platform: Platform; size
           />
         </svg>
       );
-    case 'telegram':
+    case 'instagram': {
+      // Huy hiệu chữ "IG" trên nền chuyển sắc, không vẽ lại logo của Instagram.
+      const gradId = `instagram-grad-${uid}`;
       return (
         <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
-          <circle cx="24" cy="24" r="21" fill="#26A5E4" />
-          <path
-            d="M34.6 15.1L12.5 23.7C11.6 24.05 11.62 25.33 12.53 25.65L18.15 27.6L20.35 34.25C20.62 35.05 21.66 35.22 22.17 34.56L25.4 30.4L31.45 34.82C32.22 35.38 33.32 34.96 33.52 34.03L36.15 16.55C36.32 15.54 35.48 14.76 34.6 15.1ZM31.4 19.5L21.2 28.65L20.8 32.15L19.15 26.95L31.4 19.5Z"
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stopColor="#F59E0B" />
+              <stop offset="0.5" stopColor="#E1306C" />
+              <stop offset="1" stopColor="#7C3AED" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="44" height="44" rx="14" fill={`url(#${gradId})`} />
+          <text
+            x="24"
+            y="30.5"
+            textAnchor="middle"
             fill="#FFFFFF"
-          />
+            fontSize="17"
+            fontWeight="800"
+            fontFamily="Segoe UI, Arial, system-ui, sans-serif"
+          >
+            IG
+          </text>
         </svg>
       );
+    }
     case 'discord':
       return (
         <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">

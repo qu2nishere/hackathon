@@ -2,7 +2,7 @@ import base64
 import binascii
 import io
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.errors import AppError
 from app.schemas import ImageIn
@@ -26,4 +26,4 @@ def decode_image(item: ImageIn) -> Image.Image:
         raise AppError(400, "INVALID_IMAGE", "Không đọc được ảnh.") from e
     if img.format not in ALLOWED_FORMATS:
         raise AppError(400, "INVALID_IMAGE", "Chỉ hỗ trợ JPEG, PNG, WebP.")
-    return img.convert("RGB")
+    return ImageOps.exif_transpose(img).convert("RGB")  # upright, as browsers show it

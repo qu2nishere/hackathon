@@ -14,7 +14,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   consentGiven: false,
   enabled: false,
-  platforms: { zalo: true, messenger: true, telegram: true, discord: true },
+  platforms: { zalo: true, messenger: true, instagram: true, discord: true },
   serverUrl: DEFAULT_SERVER_URL,
   analyzeImages: true,
   feedbackIncludeText: false,
@@ -34,7 +34,10 @@ function merge(stored: Partial<Settings> | undefined): Settings {
   Reflect.deleteProperty(next, 'scanOwnMessages');
   return {
     ...next,
-    platforms: { ...DEFAULT_SETTINGS.platforms, ...(stored?.platforms ?? {}) },
+    // Only current platforms: a removed one (Telegram until v0.1.x) must not linger in saved settings.
+    platforms: Object.fromEntries(
+      (Object.keys(DEFAULT_SETTINGS.platforms) as Platform[]).map((p) => [p, stored?.platforms?.[p] ?? DEFAULT_SETTINGS.platforms[p]]),
+    ) as Settings['platforms'],
   };
 }
 

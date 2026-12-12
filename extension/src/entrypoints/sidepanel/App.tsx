@@ -1,5 +1,5 @@
 import { INITIAL_SCAN_LIMIT } from '@/lib/constants';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MessageCheckPage } from '@/components/MessageCheckPage';
 import { PangolinShieldButton } from '@/components/PangolinShieldButton';
 import { PLATFORM_LIST, PlatformIcon } from '@/components/PlatformIcons';
@@ -19,6 +19,8 @@ export default function App() {
   const [nudgeKey, setNudgeKey] = useState(0);
 
   const refreshStats = () => void getStats().then(setStats);
+  // Switching to another chat platform's tab: back to "Bảo vệ" instead of loading its messages straight away.
+  const goToShield = useCallback(() => setPage('shield'), []);
 
   useEffect(() => {
     void getSettings().then(setS);
@@ -173,6 +175,7 @@ export default function App() {
             settings={s}
             onRequireConsent={promptConsent}
             onChecked={refreshStats}
+            onPlatformChange={goToShield}
           />
         ) : (
           <div className="flex flex-1 flex-col justify-between pt-5">

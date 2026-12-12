@@ -19,5 +19,7 @@ async def health(
         model_loaded=res.classifier.ready,
         model_version=res.classifier.version,
         ocr_loaded=res.ocr.loaded,
+        ai_image_loaded=bool(res.ai_image and res.ai_image.loaded),
+        ai_image_model_version=res.ai_image.version if res.ai_image else None,
         uptime_s=int(time.time() - request.app.state.started_at),
     )

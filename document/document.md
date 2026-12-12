@@ -1,7 +1,7 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 2.1 — 12/12/2026
+> **Phiên bản tài liệu:** 2.4 — 12/12/2026
 > **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
@@ -35,7 +35,7 @@ Một hệ thống gồm 3 thành phần:
 
 | # | Thành phần | Vai trò |
 |---|---|---|
-| 1 | **Chrome Extension** (client) | **Chỉ thu thập và hiển thị.** Đọc tin nhắn đến trên Zalo Web, Facebook Messenger Web, Telegram Web, Discord Web qua DOM; lấy văn bản gốc, link trong thẻ `<a>`, ảnh; **đẩy mọi tin nhắn đến** lên server; hiển thị đúng kết quả server trả về. Client **không** chấm điểm hay quyết định tin nào đáng ngờ. |
+| 1 | **Chrome Extension** (client) | **Chỉ thu thập và hiển thị.** Đọc tin nhắn đến trên Zalo Web, Facebook Messenger Web, Instagram Direct (web), Discord Web qua DOM; lấy văn bản gốc, link trong thẻ `<a>`, ảnh; **đẩy mọi tin nhắn đến** lên server; hiển thị đúng kết quả server trả về. Client **không** chấm điểm hay quyết định tin nào đáng ngờ. |
 | 2 | **Server phân tích** (backend) | **Nơi quyết định duy nhất.** Chuẩn hoá chữ chống lách, tự trích link từ văn bản, chạy luật và model, OCR ảnh, đọc QR, kiểm tra link, tổng hợp điểm rủi ro, quyết định mức cảnh báo và trả kết quả kèm lý do. |
 | 3 | **Mô hình AI** (huấn luyện trên Kaggle) | Phân loại tin nhắn tiếng Việt thành lừa đảo / không lừa đảo (kèm loại lừa đảo). Huấn luyện **offline** trên Kaggle, xuất file model để server nạp. |
 
@@ -54,11 +54,11 @@ Một hệ thống gồm 3 thành phần:
 ### 1.4. Phạm vi
 **Trong phạm vi:**
 - Trình duyệt Chrome / Edge / Brave trên máy tính (Chromium, Manifest V3).
-- 4 nền tảng web: `chat.zalo.me`, `www.facebook.com/messages` + `www.messenger.com`, `web.telegram.org` (bản K và A), `discord.com/channels`.
+- 4 nền tảng web: `chat.zalo.me`, `www.facebook.com/messages` + `www.messenger.com`, `www.instagram.com/direct` (tin nhắn Instagram), `discord.com/channels`. Telegram Web đã bỏ từ v2.4.
 - Tin nhắn tiếng Việt (có thể lẫn tiếng Anh, teencode, không dấu).
 
 **Ngoài phạm vi (không làm trong hackathon):**
-- Ứng dụng điện thoại, ứng dụng desktop native của Zalo/Telegram/Discord.
+- Ứng dụng điện thoại, ứng dụng desktop native của Zalo/Messenger/Instagram/Discord; Telegram (bỏ từ v2.4).
 - Gửi tin nhắn hoặc chặn người gửi thay người dùng.
 - Phân tích cuộc gọi, tin nhắn thoại, video.
 - Tin nhắn mã hoá đầu-cuối mà DOM không hiển thị nội dung.
@@ -66,7 +66,7 @@ Một hệ thống gồm 3 thành phần:
 ### 1.5. Người dùng mục tiêu (persona)
 - **Cô Lan, 55 tuổi:** dùng Zalo Web ở văn phòng, ít hiểu công nghệ → cần cảnh báo to, rõ, ngắn gọn.
 - **Minh, 20 tuổi, sinh viên:** dùng Messenger, Discord → hay gặp lừa đảo tuyển CTV, game, NFT.
-- **Admin cộng đồng Discord/Telegram:** muốn phát hiện link độc trong nhóm.
+- **Admin cộng đồng Discord:** muốn phát hiện link độc trong nhóm.
 
 ---
 
@@ -96,7 +96,7 @@ Một hệ thống gồm 3 thành phần:
 ```mermaid
 flowchart LR
   subgraph Browser["Trình duyệt người dùng"]
-    P[Trang Zalo / Messenger / Telegram / Discord]
+    P[Trang Zalo / Messenger / Instagram / Discord]
     CS[Content Script + Adapter]
     UI[Badge cảnh báo - Shadow DOM]
     BG[Service Worker: gọi API, cache]
@@ -221,7 +221,7 @@ Hackathon2026/
 │   │   │   │   ├── types.ts     # Interface PlatformAdapter
 │   │   │   │   ├── zalo.ts
 │   │   │   │   ├── messenger.ts
-│   │   │   │   ├── telegram.ts
+│   │   │   │   ├── instagram.ts
 │   │   │   │   └── discord.ts
 │   │   │   ├── extract/
 │   │   │   │   ├── links.ts     # Lấy href của thẻ <a> (giải mã link bọc)
@@ -301,13 +301,14 @@ Hackathon2026/
   "manifest_version": 3,
   "name": "ScamShield - Cảnh báo lừa đảo",
   "version": "0.1.0",
-  "description": "Cảnh báo tin nhắn, hình ảnh và đường link lừa đảo trên Zalo, Messenger, Telegram, Discord.",
+  "description": "Cảnh báo tin nhắn, hình ảnh và đường link lừa đảo trên Zalo, Messenger, Instagram, Discord.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://chat.zalo.me/*",
     "https://www.facebook.com/*",
     "https://www.messenger.com/*",
-    "https://web.telegram.org/*",
+    "https://www.instagram.com/*",
+    "https://*.cdninstagram.com/*",
     "https://discord.com/*",
     "https://<SERVER_DOMAIN>/*"
   ],
@@ -317,7 +318,7 @@ Hackathon2026/
       "https://chat.zalo.me/*",
       "https://www.facebook.com/*",
       "https://www.messenger.com/*",
-      "https://web.telegram.org/*",
+      "https://www.instagram.com/*",
       "https://discord.com/*"
     ],
     "js": ["src/content/index.ts"],
@@ -332,7 +333,7 @@ Hackathon2026/
 
 ### 6.2. Kiểu dữ liệu chung (`src/shared/types.ts`)
 ```ts
-export type Platform = "zalo" | "messenger" | "telegram" | "discord";
+export type Platform = "zalo" | "messenger" | "instagram" | "discord";
 
 export interface NormalizedMessage {
   id: string;              // ID ổn định: data-id của DOM nếu có, ngược lại = hash(text + timestamp)
@@ -377,9 +378,8 @@ export interface PlatformAdapter {
 | Nền tảng | Độ ổn định DOM | Gợi ý xác định tin nhắn | Gợi ý xác định tin đến/đi |
 |---|---|---|---|
 | **Discord** | Cao (ưu tiên làm đầu) | `li[id^="chat-messages-"]`, nội dung trong `[id^="message-content-"]` | So sánh tên tác giả với tên người dùng hiện tại (lấy từ panel tài khoản); trong kênh nhóm coi mọi tin không phải của mình là `incoming` |
-| **Telegram Web K** (`/k/`) | Khá | `.bubble[data-mid]`, text trong `.message` | Class `is-in` / `is-out` trên `.bubble` |
-| **Telegram Web A** (`/a/`) | Khá | `.Message[data-message-id]`, text trong `.text-content` | Class `own` = tin đi |
-| **Zalo Web** | Trung bình | Tìm phần tử chứa thuộc tính kiểu `data-id` / `data-qid` trong vùng chat; nội dung thường trong span text | Bong bóng tin đi thường nằm căn phải / có class chứa `me`; cần kiểm tra thực tế và ghi lại vào SELECTORS |
+| **Zalo Web** (đối chiếu DOM thật 12/12/2026) | Trung bình | Mỗi tin = `[data-component="message-content-view"]` (không lấy thêm `.chat-message` bọc ngoài, sẽ đọc trùng); chữ trong `[data-component="message-text-content"]`; ảnh `img.zimg-el`. Bỏ thanh cảm xúc ẩn (`.message-reaction-container`, mã `/-strong`, `:>`…), giờ gửi, avatar | Tin nhận có `data-id*="ReceivedMsg"`; không có dấu này thì coi là tin của mình |
+| **Instagram Direct** (`www.instagram.com/direct`, từ v2.4, đối chiếu DOM thật 12/12/2026) | Thấp (class sinh tự động) | Khung chat `[data-pagelet="IGDMessagesList"]` (danh sách hội thoại và ô soạn tin là pagelet khác, không đọc); mỗi tin `[role="article"]`, chữ trong `[role="presentation"]`; bỏ nút thao tác (`[data-igd-message-actions-hidden]`), cảm xúc, ngày, dòng "replied to" và tin được trích khi trả lời | Tin của người kia có ô ảnh đại diện (trống hoặc `a[role="link"] img`) đứng trước cột bong bóng; tin của mình không có |
 | **Messenger / Facebook** | Thấp (làm sau cùng) | `div[role="row"]` trong `div[role="grid"]` hoặc vùng `aria-label` chứa "Tin nhắn"/"Messages"; text trong `div[dir="auto"]` | Căn lề (bong bóng bên phải = tin đi) hoặc `aria-label` có "Bạn đã gửi"/"You sent" |
 
 **Quy trình khi viết/sửa adapter:**
@@ -411,7 +411,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 
 ### 6.7. Trích xuất link (`extract/links.ts`)
 - Client chỉ lấy `href` của thẻ `a[href]` trong bong bóng tin (link mà ứng dụng chat đã biến thành link bấm được).
-- Facebook bọc link qua `l.facebook.com/l.php?u=...` → giải mã tham số `u`. Discord / Telegram có thể có cơ chế tương tự — giải mã nếu gặp.
+- Facebook bọc link qua `l.facebook.com/l.php?u=...` → giải mã tham số `u`. Discord / Instagram có thể có cơ chế tương tự — giải mã nếu gặp.
 - Bỏ trùng, tối đa 5 link/tin.
 - **Link nằm trong văn bản (không có thẻ `<a>`) do server tự trích** (mục 8.4), vì việc này cần hỗ trợ tên miền Unicode và các kiểu viết né như `abc[.]xyz`.
 
@@ -471,7 +471,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 {
   "consentGiven": false,
   "enabled": false,
-  "platforms": { "zalo": true, "messenger": true, "telegram": true, "discord": true },
+  "platforms": { "zalo": true, "messenger": true, "instagram": true, "discord": true },
   "serverUrl": "https://<SERVER_DOMAIN>",
   "analyzeImages": true,
   "showSafeBadge": false,
@@ -513,6 +513,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 }
 ```
 Ràng buộc:
+- `platform`: `zalo` | `messenger` | `instagram` | `discord` | `unknown` (mặc định `unknown`). Từ v2.4 không còn `telegram`: gửi giá trị này nhận lỗi 422.
 - `text`: 0–5000 ký tự (cắt bớt phía client nếu dài hơn).
 - `text`: văn bản **gốc**, client không chuẩn hoá.
 - `links`: 0–5 phần tử, **chỉ** là `href` của thẻ `<a>`. Server tự trích thêm link từ `text` và gộp với danh sách này (tối đa 10 link sau khi gộp).
@@ -554,6 +555,50 @@ Ràng buộc:
 }
 ```
 
+**Ba báo cáo riêng (từ v2.2, thêm vào cùng response ở trên; các trường cũ vẫn giữ):**
+```json
+{
+  "text_report": {
+    "model_input": "Chúc mừng bạn đã trúng thưởng iPhone 16. Truy cập urltoken để nhận, phí ship 30k",
+    "model_used": true, "skipped_reason": null,
+    "flagged_excerpt": null, "windows": 1,
+    "scam_probability": 0.91, "category": "other_scam",
+    "risk_level": "dangerous", "risk_score": 0.86,
+    "reasons": [ { "code": "TEXT_MODEL_SCAM", "message": "…", "weight": 0.77 }, { "code": "RULE_FEE_REQUEST", "…": "…" } ]
+  },
+  "image_reports": [
+    {
+      "index": 0,
+      "ocr_text": "TUYỂN CTV ONLINE nạp 300k … tại ctv-viec-nhe[.]top",
+      "model_input": "TUYỂN CTV ONLINE nạp 300k … tại urltoken",
+      "text_scam_probability": 0.93,
+      "ai_generated": { "probability": 0.86, "is_ai": true, "threshold": 0.711, "model_version": "clip-aigen-…" },
+      "qr_payloads": [], "links": ["https://ctv-viec-nhe.top"], "skipped_reason": null,
+      "risk_level": "dangerous", "risk_score": 0.9,
+      "reasons": [ { "code": "IMAGE_OCR_SCAM", "…": "…" }, { "code": "IMAGE_AI_GENERATED", "…": "…" } ]
+    }
+  ],
+  "link_report": [
+    {
+      "url": "http://shopee-quatang.xyz", "final_url": "http://shopee-quatang.xyz/", "domain": "shopee-quatang.xyz",
+      "sources": [ { "kind": "message", "image_index": null } ],
+      "risk_level": "dangerous", "risk_score": 0.88, "flags": ["TYPOSQUAT:shopee", "SUSPICIOUS_TLD"],
+      "domain_age_days": 6, "reasons": [ { "code": "URL_TYPOSQUAT", "…": "…" } ],
+      "verified": false
+    }
+  ],
+  "ai_image_model_version": "clip-aigen-openai/clip-vit-base-patch16"
+}
+```
+
+| Báo cáo | Nội dung | Ghi chú |
+|---|---|---|
+| `text_report` | Mô hình văn bản (viSoBERT) trên **nội dung tin nhắn** + luật trên tin nhắn | `null` khi request không có `text`. `model_input` là văn bản thật sự đưa vào mô hình: mọi link (kể cả viết né `abc[.]xyz`, `hxxp://`) thành `urltoken`; link của trang chính thức/phổ biến bị cắt hẳn. Không chạy mô hình thì `model_used=false`, `scam_probability=null` và `skipped_reason` nói lý do (tin chỉ có link, server chưa có mô hình). Link giả mạo **không** làm bỏ qua mô hình: link bị bóc thành `urltoken`, mô hình vẫn đọc phần chữ. **Từ v2.3:** văn bản nhiều dòng (mỗi dòng một tin) được chấm theo từng mảnh: từng tin và từng nhóm 3 tin liền nhau (`windows` = số mảnh, 1 = chấm cả đoạn). Có mảnh ≥ 0.5 thì `scam_probability` lấy mảnh cao nhất và `flagged_excerpt` là mảnh đó (đã thay link); không có thì lấy trung vị các mảnh và `flagged_excerpt=null`. Lý do: viSoBERT chỉ đọc 256 token và học trên từng tin, nên đoạn chat dài làm chìm tin lừa đảo (đo trên model v3: 38 tin + 1 tin lừa đảo ở cuối từ 0.04 lên 0.92) |
+| `image_reports[]` | Mỗi ảnh: chữ đọc được (OCR) → mô hình văn bản (`text_scam_probability`), mô hình CLIP ảnh do AI tạo (`ai_generated`), mã QR, link trong ảnh | `index` = vị trí trong `images` của request. `ai_generated=null` khi server chưa có mô hình CLIP. Ảnh do AI tạo chỉ là **tín hiệu phụ** (`IMAGE_AI_GENERATED`, trọng số 0.1), một mình không đẩy lên Đáng ngờ. Có link giả mạo (trong tin hay trong ảnh) vẫn đọc chữ, chạy mô hình và CLIP như thường |
+| `link_report[]` | Mỗi link (từ `href`, từ văn bản, từ QR và chữ trong ảnh), bỏ trùng | `sources` cho biết link nằm ở tin nhắn hay ảnh số mấy (một link có thể ở nhiều nơi). `reasons` gồm mọi lý do của link đó, kể cả tín hiệu yếu chưa đủ lên Đáng ngờ (vd `URL_SUSPICIOUS_TLD`, từ v2.3). `verified` (từ v2.3) = trang nằm trong danh sách tên miền tin cậy và quét không thấy gì lạ; `false` với `risk_level="safe"` nghĩa là **chưa xác minh**, extension hiển thị "Chưa xác minh" thay vì "An toàn" |
+
+`risk_level`/`risk_score`/`reasons` ở cấp ngoài cùng vẫn là **kết luận chung** từ mọi tín hiệu (mục 8.8); mỗi báo cáo có mức rủi ro riêng của phần đó. Các trường cũ `text_analysis`, `image_analysis`, `url_analysis` giữ nguyên để không làm hỏng client cũ (vd `server/scripts/analyze_tester.py`).
+
 **Giá trị `category`** (dùng chung cho model và luật):
 
 | Mã | Ý nghĩa |
@@ -573,7 +618,7 @@ Ràng buộc:
 | `other_scam` | Lừa đảo khác |
 
 **Mã `reasons.code` chuẩn:**
-`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `RULE_LOGIN_BAIT`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
+`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `RULE_LOGIN_BAIT`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_OCR_SUSPICIOUS`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`, `IMAGE_AI_GENERATED`.
 
 ### 7.2. `POST /v1/analyze/url` (P1, tiện cho test)
 Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis, …] }`.
@@ -595,7 +640,8 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 
 ### 7.4. `GET /health`
 ```json
-{ "status": "ok", "model_loaded": true, "model_version": "phobert-scam-v1.0-int8", "ocr_loaded": true, "uptime_s": 1234 }
+{ "status": "ok", "model_loaded": true, "model_version": "phobert-scam-v1.0-int8", "ocr_loaded": true,
+  "ai_image_loaded": true, "ai_image_model_version": "clip-aigen-openai/clip-vit-base-patch16", "uptime_s": 1234 }
 ```
 
 ### 7.5. Mã lỗi
@@ -631,12 +677,15 @@ input
  │                                  └► link_extract ─┐
  ├─ links (href từ client) ──────────────────────────┴► gộp, bỏ trùng ─► url_checker (song song, timeout 3s/link) ─► url_results
  └─ images ─► decode ─┬► qr ─► payloads ─► (URL → url_checker)
-                      └► ocr ─► ocr_text ─► text_classifier ─► p_image
-                                         └► rules
+                      ├► ocr ─► ocr_text ─► mask_links (urltoken) ─► text_classifier ─► p_image
+                      │                  └► rules
+                      └► CLIP (ai_image.onnx) ─► p_ai ─► IMAGE_AI_GENERATED (tín hiệu phụ)
                  ▼
-            fusion ─► risk_score, risk_level, category, reasons, advice
+            fusion ─► kết luận chung + text_report, image_reports[], link_report[] (mục 7.1)
 ```
-- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Tin có link khác, kể cả link chính thức, vẫn đi qua model; riêng link của trang chính thức hoặc phổ biến mà quét tĩnh không thấy gì lạ được cắt khỏi văn bản trước khi đưa vào model (trừ link rút gọn và trang dựng web miễn phí). Tin chỉ có link, không có chữ, thì không chạy model.
+- **Văn bản đưa vào mô hình** (`link_extract.mask_links`): dùng chung bộ tìm link với `extract_links`, nên mọi link có trong báo cáo link đều được che. Link lạ → `urltoken` (token lúc huấn luyện), link của trang chính thức/phổ biến → cắt hẳn. Chỉ phần link bị sửa, các chữ thường như "chấm" hay " . " giữa hai câu giữ nguyên.
+- **CLIP nhận diện ảnh do AI tạo** (`ai_image.py`): file `MODEL_DIR/ai_image/ai_image.onnx` + `ai_image_meta.json` (ngưỡng) trong repo HF, tải cùng model văn bản; tiền xử lý giống hệt `training/scripts/ai_image_common.py::clip_preprocess` (có test so khớp). Chạy song song với OCR, ~100 ms/ảnh CPU, không cần PyTorch. Tự nạp lại khi file đổi trên đĩa.
+- **Bóc link ra khỏi văn bản, không bỏ qua bước nào** (từ v2.2, thay cho cơ chế cũ "có link giả mạo thì bỏ qua model và OCR"). Mọi link trong tin nhắn và trong ảnh (QR, chữ OCR) được bóc ra: văn bản đưa vào mô hình thay link bằng `urltoken` (vd `truy cập ngay: https://abc-qua.xyz` → `truy cập ngay: urltoken`), còn link được kiểm tra tên miền ở `link_report`. viSoBERT, OCR và CLIP luôn chạy, song song với kiểm tra link. Có link `dangerous` thì **kết luận chung** là `dangerous` với `risk_score ≥ 0.95`, nhưng ba báo cáo vẫn đủ kết quả. Link của trang chính thức/phổ biến mà quét tĩnh không thấy gì lạ được cắt hẳn khỏi văn bản thay vì thành `urltoken` (trừ link rút gọn và trang dựng web miễn phí). Tin chỉ có link, không có chữ, thì không chạy model (`skipped_reason`).
 - **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
 - Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.
@@ -669,6 +718,7 @@ input
 
 ### 8.5. Text classifier (`text_classifier.py`)
 - Đầu vào: chuỗi đã tiền xử lý, cắt `max_length=256` token.
+- Đoạn chat dài (từ v2.3): `text_windows.py` tách theo dòng, chấm từng tin và từng nhóm 3 tin liền nhau (bước 2, ưu tiên tin mới nhất; tối đa 20 nhóm + 40 tin, khoảng 30 ms/mảnh trên CPU). Mảnh cao nhất ≥ 0.5 quyết định điểm văn bản, nếu không thì lấy trung vị (tránh việc lấy max của nhiều mảnh làm tăng báo nhầm). Văn bản ≤ 1 dòng chấm một lần như cũ.
 - Đầu ra: `scam_probability` (softmax lớp nhị phân) và `category` + `category_confidence` (đầu phân loại đa lớp, nếu model có 2 đầu; nếu chỉ có 1 đầu nhị phân thì `category` lấy từ luật).
 - Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng. `MODEL_BACKEND=baseline` đảo thứ tự (baseline trước, ONNX dự phòng).
 - File ONNX: `model.onnx` = INT8 (theo `export_onnx.py`), `model_fp32.onnx` = FP32 (`ONNX_PRECISION=fp32`). Đuôi `-int8`/`-fp32` của `model_version` lấy theo nội dung file ONNX thực sự được nạp (có phép lượng tử hoá hay không).
@@ -907,7 +957,7 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 - Notebook đánh giá in đủ chỉ số mục 9.8; lưu `metrics.json` cạnh model.
 
 ### 12.4. End-to-end
-- Tạo tài khoản/nhóm thử trên Discord và Telegram, gửi các tin trong `demo/sample_messages.json`, xác nhận badge đúng mức.
+- Tạo tài khoản/nhóm thử trên Discord và Instagram, gửi các tin trong `demo/sample_messages.json`, xác nhận badge đúng mức.
 
 ---
 
@@ -968,7 +1018,7 @@ docker run -p 8000:7860 --env-file server/.env scamshield-server
 - [ ] EXT-02 `shared/types.ts` theo mục 6.2 & 7 (P0)
 - [ ] EXT-03 Observer + chọn adapter theo hostname + xử lý SPA đổi trang (P0)
 - [ ] EXT-04 Adapter Discord + fixture + test (P0)
-- [ ] EXT-05 Adapter Telegram K & A + fixture + test (P0)
+- [ ] EXT-05 Adapter Instagram Direct (thay Telegram từ v2.4): đối chiếu DOM thật + fixture (P0)
 - [ ] EXT-06 Điều kiện gửi không dựa trên nội dung (mục 6.6); **xoá** bộ lọc từ khoá cũ (P0)
 - [ ] EXT-07 Lấy `href` của thẻ `<a>` + giải mã link bọc (P0)
 - [ ] EXT-08 Service worker: gọi API, timeout, retry, cache (P0)
@@ -1032,7 +1082,7 @@ Code chạy được, có test cho logic chính, đã review, cập nhật tài 
 
 1. **Mở đầu (30s):** số liệu/thực trạng lừa đảo qua tin nhắn, vấn đề người dùng không nhận ra.
 2. **Discord (60s):** nhận tin "tuyển CTV làm nhiệm vụ, nạp 200k nhận hoa hồng 30%" → badge đỏ, bấm xem lý do và lời khuyên.
-3. **Telegram (60s):** tin giả danh ngân hàng kèm link `vietcornbank-xacminh.top` → cảnh báo link nhái, bấm link bị chặn bởi hộp xác nhận.
+3. **Instagram (60s):** tin giả danh ngân hàng kèm link `vietcornbank-xacminh.top` → cảnh báo link nhái, bấm link bị chặn bởi hộp xác nhận.
 4. **Zalo (60s):** ảnh chụp "lệnh triệu tập" giả kèm QR → OCR + QR → cảnh báo nguy hiểm.
 5. **Đối chứng (30s):** tin bình thường "chiều nay đi ăn không?" và tin biến động số dư thật → không cảnh báo (chứng minh ít báo nhầm).
 6. **Kỹ thuật & quyền riêng tư (60s):** sơ đồ kiến trúc "client mỏng, server quyết định", F1 của model, **demo chống lách** (gửi `O​T​P` có ký tự vô hình hoặc `ОТР` Cyrillic → vẫn bị bắt), giải thích vì sao gửi mọi tin và cam kết không lưu dữ liệu.
@@ -1047,7 +1097,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | Rủi ro | Mức | Giảm thiểu |
 |---|---|---|
 | Thiếu dữ liệu tiếng Việt chất lượng | Cao | Bắt đầu thu thập ngay ngày 1; dùng synthetic có kiểm duyệt; baseline trước |
-| DOM Zalo/Messenger thay đổi, selector vỡ | Cao | Làm Discord/Telegram trước; gom selector một chỗ; fixture + test; có video dự phòng |
+| DOM Zalo/Messenger thay đổi, selector vỡ | Cao | Làm Discord trước; gom selector một chỗ; fixture + test; có video dự phòng |
 | Báo nhầm nhiều (false positive) | Trung bình | Hard negatives trong dữ liệu; ưu tiên Precision; ngưỡng tinh chỉnh trên val |
 | Server miễn phí chậm/ngủ | Trung bình | ONNX INT8, OCR lazy load, gọi `/health` trước demo, chạy server local dự phòng |
 | OCR tiếng Việt chậm trên CPU | Trung bình | Resize ảnh, giới hạn 3 ảnh, OCR lazy load, cache theo hash |
@@ -1073,6 +1123,9 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 ## 18. Nhật ký thay đổi
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
+| 12/12/2026 | 2.4 | Claude (cho A) | **Thay Telegram bằng Instagram.** API mục 7.1: giá trị `platform` là `zalo`, `messenger`, `instagram`, `discord`, `unknown` (bỏ `telegram`; gửi `telegram` nhận 422). Extension: adapter Instagram Direct (đọc theo `data-pagelet` và `role`), quyền `www.instagram.com` + `*.cdninstagram.com`, xoá adapter/test Telegram; cấu hình cũ có `telegram` được tự bỏ, Instagram bật mặc định. Danh sách tên miền (`ten_mien_tin_nhiem.csv`, `brand_domains.json`) vẫn giữ Telegram vì link Telegram vẫn xuất hiện trong tin lừa đảo. |
+| 12/12/2026 | 2.3 | Claude (cho A) | API mục 7.1: `text_report` thêm `flagged_excerpt`, `windows`; `link_report[]` thêm `verified`, `reasons` gồm cả tín hiệu yếu. Server chấm đoạn chat dài theo từng tin và từng nhóm 3 tin (`server/app/services/text_windows.py`), tối đa 20 nhóm + 40 tin mới nhất. Extension hiện "Đoạn đáng chú ý nhất" và nhãn "Chưa xác minh" cho link lạ; cache không lưu `flagged_excerpt`. |
+| 12/12/2026 | 2.2 | Claude (cho A) | API mục 7.1: thêm 3 báo cáo `text_report`, `image_reports`, `link_report` (trường cũ giữ nguyên), `ai_image_model_version`; `/health` thêm `ai_image_loaded`. Server: link → `urltoken` trước mô hình (cả link viết né), CLIP nhận diện ảnh do AI tạo, nguồn gốc link. Extension: hiển thị 3 báo cáo, chờ lâu hơn khi có ảnh (8 s + 12 s/ảnh, không thử lại khi hết giờ), cache không lưu nội dung. `run_server --ocr`. Bỏ cơ chế "link giả mạo thì bỏ qua model/OCR": link luôn được bóc ra thành `urltoken`, mô hình và OCR luôn chạy. |
 | 12/12/2026 | 2.1 | Claude (cho A) | Đồng bộ model qua HF Hub (`document/model-sync.md`): tách tải/nạp model, ghim tag `HF_MODEL_REVISION`, `manifest.json`, `MODEL_BACKEND`, `ONNX_PRECISION`, `scripts/pull_model.py`, `training/scripts/publish_model.py`, Docker copy model, scikit-learn 1.8. API mục 7 giữ nguyên. |
 | 12/12/2026 | 2.0.1 | Codex | Đồng bộ Side Panel và cache phiên. Bảo vệ mặc định tắt. Cấu hình còn trường `mode` cần đồng ý lại. API mục 7 giữ nguyên. |
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |

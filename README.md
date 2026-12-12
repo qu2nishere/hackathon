@@ -1,7 +1,7 @@
 # ScamShield — Cảnh báo lừa đảo qua tin nhắn
 
 Chrome Extension + Server FastAPI + Model NLP tiếng Việt, cảnh báo tin nhắn, hình ảnh và đường link
-lừa đảo trên Zalo Web, Facebook Messenger, Telegram Web và Discord.
+lừa đảo trên Zalo Web, Facebook Messenger, Instagram (tin nhắn Direct) và Discord.
 
 **Kiến trúc: client mỏng, server quyết định.** Extension gửi mọi tin nhắn đến lên server và chỉ hiển thị
 kết quả. Server chuẩn hoá chữ chống lách, tự trích link, chạy luật + model + kiểm tra link + OCR/QR và quyết

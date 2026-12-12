@@ -1,12 +1,11 @@
-"""Link filter in front of the model: a clearly fake link is blocked, everything else reaches the model."""
+"""Link filter: every link is cut out of the text (`urltoken`) and checked in the link report; the wording
+always reaches the model. A clearly fake link makes the overall verdict dangerous."""
 
 import base64
 import io
 
 import pytest
 from PIL import Image
-
-from app.services import pipeline
 
 
 def level(url_checker, url: str) -> str:
@@ -71,23 +70,31 @@ def analyze(client, **body) -> dict:
     return r.json()
 
 
-def test_fake_link_skips_the_model(client, model_calls):
+def test_fake_link_is_cut_out_and_the_model_still_reads_the_text(client, model_calls):
+    """The link goes to the link report, the wording (with `urltoken`) still goes to the model."""
     body = analyze(client, text="Chiều nay đi ăn nhé, xem quán ở https://lazada.saigoncenter.com")
-    assert body["risk_level"] == "dangerous" and body["risk_score"] >= 0.95
-    assert body["text_analysis"] is None and model_calls == []
+    assert model_calls == ["Chiều nay đi ăn nhé, xem quán ở urltoken"]
+    assert body["risk_level"] == "dangerous" and body["risk_score"] >= 0.95  # the fake link sets the verdict
+    assert body["text_analysis"] is not None and body["text_report"]["model_used"] is True
     assert "URL_TYPOSQUAT" in {r["code"] for r in body["reasons"]}
+    (link,) = body["link_report"]
+    assert link["domain"] == "saigoncenter.com" and link["risk_level"] == "dangerous"
 
 
-def test_fake_link_also_skips_ocr(client, model_calls, monkeypatch):
-    async def fail(*args):
-        raise AssertionError("image must not be analyzed")
+def test_fake_link_in_the_message_does_not_stop_ocr(client, model_calls, monkeypatch):
+    from app.main import app
 
-    monkeypatch.setattr(pipeline, "_analyze_image", fail)
+    async def read(img):
+        return "Nạp 500k để nhận quà tri ân khách hàng"
+
+    monkeypatch.setattr(app.state.resources.ocr, "read", read)
     buf = io.BytesIO()
     Image.new("RGB", (50, 50)).save(buf, "PNG")
     image = {"data": base64.b64encode(buf.getvalue()).decode(), "mime": "image/png"}
     body = analyze(client, text="xem vietc0mbank.com", images=[image])
-    assert body["risk_level"] == "dangerous" and body["image_analysis"] == []
+    assert body["risk_level"] == "dangerous" and len(body["image_analysis"]) == 1
+    assert "Nạp 500k để nhận quà tri ân khách hàng" in model_calls
+    assert body["image_reports"][0]["text_scam_probability"] is not None
 
 
 @pytest.mark.parametrize("text", [
@@ -118,18 +125,24 @@ def test_bank_name_with_its_own_link_is_not_impersonation(client):
 @pytest.mark.parametrize(("text", "expected"), [
     ("Xem lãi suất ở https://vietcombank.com.vn/lai-suat nhé", "Xem lãi suất ở  nhé"),
     ("Đọc ở bocongan.gov.vn.", "Đọc ở ."),
-    ("Quán này https://quanan.com ngon", "Quán này https://quanan.com ngon"),  # unknown site
+    ("Quán này https://quanan.com ngon", "Quán này urltoken ngon"),  # unknown site -> urltoken
     ("Vào nhóm zalo.me/g/abc nhé", "Vào nhóm  nhé"),
     ("Quán này https://www.foody.vn/abc ngon", "Quán này  ngon"),  # popular site
     ("Quán ở https://maps.app.goo.gl/abc nha", "Quán ở  nha"),
-    ("Xem https://bit.ly/abc nha", "Xem https://bit.ly/abc nha"),  # hidden target
-    ("Xem https://abc.weebly.com nha", "Xem https://abc.weebly.com nha"),  # free hosting
-    ("Xem https://abc.vercel.app nha", "Xem https://abc.vercel.app nha"),
-    ("Xem https://sites.google.com/view/abc nha", "Xem https://sites.google.com/view/abc nha"),
-    ("Tải https://drive.google.com/a.apk nha", "Tải https://drive.google.com/a.apk nha"),
+    ("Xem https://bit.ly/abc nha", "Xem urltoken nha"),  # hidden target
+    ("Xem https://abc.weebly.com nha", "Xem urltoken nha"),  # free hosting
+    ("Xem https://abc.vercel.app nha", "Xem urltoken nha"),
+    ("Xem https://sites.google.com/view/abc nha", "Xem urltoken nha"),
+    ("Tải https://drive.google.com/a.apk nha", "Tải urltoken nha"),
+    ("truy cập ngay vào: https://qua-tang-abc.xyz", "truy cập ngay vào: urltoken"),
+    ("truy cập ngay vào: qua-tang[.]xyz nhé", "truy cập ngay vào: urltoken nhé"),  # evasive spellings
+    ("vào abc dot store để nhận", "vào urltoken để nhận"),
+    ("vào hxxps://abc.top/qua nhé", "vào urltoken nhé"),
+    ("Chiều nay điểm chấm thi có rồi . Mai báo nhé", "Chiều nay điểm chấm thi có rồi . Mai báo nhé"),
     ("Gửi mail cho a@vietcombank.com.vn", "Gửi mail cho a@vietcombank.com.vn"),
 ])
-def test_only_well_known_links_are_cut_before_the_model(client, model_calls, text, expected):
+def test_links_become_urltoken_and_well_known_links_are_cut(client, model_calls, text, expected):
+    """Model input: unknown links -> `urltoken` (as in training), well-known safe links cut out."""
     analyze(client, text=text)
     assert model_calls == [expected]
 
@@ -151,7 +164,7 @@ def test_message_with_only_a_link_skips_the_model(client, model_calls, link):
     assert model_calls == [] and body["risk_level"] == "safe" and body["text_analysis"] is None
 
 
-def test_fake_link_inside_an_image_skips_the_model(client, model_calls, monkeypatch):
+def test_fake_link_inside_an_image_is_cut_out_of_the_ocr_text(client, model_calls, monkeypatch):
     from app.main import app
 
     async def read(img):
@@ -162,4 +175,6 @@ def test_fake_link_inside_an_image_skips_the_model(client, model_calls, monkeypa
     Image.new("RGB", (50, 50)).save(buf, "PNG")
     image = {"data": base64.b64encode(buf.getvalue()).decode(), "mime": "image/png"}
     body = analyze(client, images=[image])
-    assert model_calls == [] and body["risk_level"] == "dangerous"
+    assert model_calls == ["Vietcombank thong bao truy cap urltoken"] and body["risk_level"] == "dangerous"
+    (link,) = body["link_report"]
+    assert link["risk_level"] == "dangerous" and link["sources"] == [{"kind": "image", "image_index": 0}]

@@ -43,7 +43,7 @@ async function handleFetchImage(url: string, platform: Platform): Promise<FetchI
     const s = await getSettings();
     if (!s.analyzeImages || !canScan(s, platform)) return { ok: false };
     const parsed = new URL(url);
-    const cdns = ['fbcdn.net', 'fbsbx.com', 'cdn.discordapp.com', 'media.discordapp.net', 'zdn.vn', 'web.telegram.org'];
+    const cdns = ['fbcdn.net', 'fbsbx.com', 'cdn.discordapp.com', 'media.discordapp.net', 'zdn.vn', 'cdninstagram.com'];
     if (!cdns.some(h => parsed.hostname === h || parsed.hostname.endsWith('.' + h))) return { ok: false };
     if (parsed.protocol !== 'https:') return { ok: false };
     const ctrl = new AbortController();
@@ -101,7 +101,7 @@ function isChatUrl(u?: string): boolean {
       h.endsWith('.messenger.com') ||
       ((h === 'facebook.com' || h.endsWith('.facebook.com')) && parsed.pathname.startsWith('/messages')) ||
       h === 'chat.zalo.me' ||
-      h === 'web.telegram.org' ||
+      ((h === 'instagram.com' || h.endsWith('.instagram.com')) && parsed.pathname.startsWith('/direct')) ||
       h === 'discord.com'
     );
   } catch {
@@ -173,7 +173,7 @@ export default defineBackground(() => {
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
     enableSidePanelOnClick();
-    void browser.storage.session.remove('analyzeCache');
+    void browser.storage.session.remove(['analyzeCache', 'analyzeCacheV2', 'analyzeCacheV3']);
     if (reason === 'install') void browser.runtime.openOptionsPage(); // màn hình đồng ý quyền riêng tư
   });
 

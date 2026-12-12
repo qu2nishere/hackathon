@@ -144,34 +144,39 @@ function sortInDomOrder(els: HTMLElement[]): HTMLElement[] {
   });
 }
 
-export const messengerAdapter: PlatformAdapter = {
-  platform: 'messenger',
-  matches: (loc) =>
-    loc.hostname === 'messenger.com' ||
-    loc.hostname.endsWith('.messenger.com') ||
-    ((loc.hostname === 'facebook.com' || loc.hostname.endsWith('.facebook.com')) &&
-      loc.pathname.startsWith('/messages')),
-  getMessageContainer: container,
-  findMessageElements(root) {
-    const rows = collect(root, SELECTORS.message);
-    const largeImgs = collect(root, SELECTORS.image).filter(
-      (img) => !img.closest(SELECTORS.composer) && isLargeElement(img),
-    );
-    if (rows.length) {
-      // Nếu có ảnh lớn nằm ngoài mọi [role="row"] (một số layout E2EE), vẫn gộp vào theo đúng thứ tự DOM
-      const orphanImgs = largeImgs.filter((img) => !rows.some((r) => r.contains(img)));
-      return orphanImgs.length ? sortInDomOrder([...rows, ...orphanImgs]) : rows;
-    }
-    // Fallback cho giao diện E2EE khi bong bóng tin không nằm trong [role="row"]
-    const textBubbles = collect(root, SELECTORS.fallbackBubble).filter(
-      (el) => !el.closest(SELECTORS.message) && !el.closest(SELECTORS.composer) && !el.querySelector(SELECTORS.fallbackBubble),
-    );
-    const imgBubbles = largeImgs.filter((img) => !img.closest(SELECTORS.message) && !textBubbles.some((tb) => tb.contains(img)));
-    return sortInDomOrder([...textBubbles, ...imgBubbles]);
-  },
-  parse(row) {
-    const text = extractBubbleText(row);
-    const images = collectImages(row, SELECTORS.image, SELECTORS.composer);
-    return buildMessage('messenger', row, null, text, !isOutgoing(row), images);
-  },
-};
+function createMessengerAdapter(platform: 'messenger', matches: PlatformAdapter['matches']): PlatformAdapter {
+  return {
+    platform,
+    matches,
+    getMessageContainer: container,
+    findMessageElements(root) {
+      const rows = collect(root, SELECTORS.message);
+      const largeImgs = collect(root, SELECTORS.image).filter(
+        (img) => !img.closest(SELECTORS.composer) && isLargeElement(img),
+      );
+      if (rows.length) {
+        // Nếu có ảnh lớn nằm ngoài mọi [role="row"] (một số layout E2EE), vẫn gộp vào theo đúng thứ tự DOM
+        const orphanImgs = largeImgs.filter((img) => !rows.some((r) => r.contains(img)));
+        return orphanImgs.length ? sortInDomOrder([...rows, ...orphanImgs]) : rows;
+      }
+      // Fallback cho giao diện E2EE khi bong bóng tin không nằm trong [role="row"]
+      const textBubbles = collect(root, SELECTORS.fallbackBubble).filter(
+        (el) => !el.closest(SELECTORS.message) && !el.closest(SELECTORS.composer) && !el.querySelector(SELECTORS.fallbackBubble),
+      );
+      const imgBubbles = largeImgs.filter((img) => !img.closest(SELECTORS.message) && !textBubbles.some((tb) => tb.contains(img)));
+      return sortInDomOrder([...textBubbles, ...imgBubbles]);
+    },
+    parse(row) {
+      const text = extractBubbleText(row);
+      const images = collectImages(row, SELECTORS.image, SELECTORS.composer);
+      return buildMessage(platform, row, null, text, !isOutgoing(row), images);
+    },
+  };
+}
+
+const isHost = (loc: Location, host: string) => loc.hostname === host || loc.hostname.endsWith(`.${host}`);
+
+export const messengerAdapter = createMessengerAdapter(
+  'messenger',
+  (loc) => isHost(loc, 'messenger.com') || (isHost(loc, 'facebook.com') && loc.pathname.startsWith('/messages')),
+);

@@ -1,4 +1,5 @@
-import { SCAN_LINE_HOST_CLASS } from './scanStartLine';
+import { MAX_IMAGES } from '@/lib/constants';
+import { RESET_HOST_CSS, SCAN_LINE_HOST_CLASS } from './scanStartLine';
 
 const SIZE_PX = 22;
 // The badge overlaps the bubble's bottom-right corner: this much of it sticks out to the right / below.
@@ -28,6 +29,7 @@ const CSS = `
 .mark:hover { transform: scale(1.08); }
 .mark:focus-visible { outline: 2px solid #86efac; outline-offset: 2px; }
 .mark[aria-checked="true"] { background: #16a34a; color: #ffffff; }
+.mark[data-limited] { border-style: dashed; border-color: #94a3b8; cursor: not-allowed; }
 .mark svg { width: 13px; height: 13px; }
 `;
 
@@ -117,7 +119,8 @@ export class MessageMarks {
   constructor(private readonly onToggle: (id: string) => void) {}
 
   /** Add or update the mark for a row; `msgEl` is the message element whose bubble the circle sits next to. */
-  ensure(row: HTMLElement, id: string, checked: boolean, msgEl: HTMLElement = row) {
+  /** `limited`: left out because the image limit is reached (only the images nearest the line are sent). */
+  ensure(row: HTMLElement, id: string, checked: boolean, msgEl: HTMLElement = row, limited = false) {
     let mark = this.byRow.get(row);
     if (mark && !mark.host.isConnected) {
       this.remove(row);
@@ -138,8 +141,12 @@ export class MessageMarks {
       mark.host.style.top = `calc(50% - ${SIZE_PX / 2}px)`;
       mark.host.style.bottom = '';
     }
-    mark.button.setAttribute('aria-checked', String(checked));
-    const label = checked ? 'Đang gửi tin này lên kiểm tra. Bấm để bỏ.' : 'Không gửi tin này. Bấm để chọn lại.';
+    mark.button.setAttribute('aria-checked', String(checked && !limited));
+    mark.button.toggleAttribute('data-limited', limited);
+    mark.button.setAttribute('aria-disabled', String(limited));
+    const label = limited
+      ? `Đã chọn đủ ${MAX_IMAGES} ảnh. Bỏ chọn một ảnh khác rồi bấm vào đây để gửi ảnh này.`
+      : checked ? 'Đang gửi tin này lên kiểm tra. Bấm để bỏ.' : 'Không gửi tin này. Bấm để chọn lại.';
     mark.button.title = label;
     mark.button.setAttribute('aria-label', label);
   }
@@ -171,7 +178,7 @@ export class MessageMarks {
     host.className = SCAN_LINE_HOST_CLASS;
     host.dataset.scamshieldMark = '';
     host.style.cssText =
-      `position:absolute;width:${SIZE_PX}px;height:${SIZE_PX}px;display:block;z-index:2;pointer-events:none;`;
+      `${RESET_HOST_CSS}position:absolute;width:${SIZE_PX}px;height:${SIZE_PX}px;display:block;z-index:2;pointer-events:none;`;
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = CSS;

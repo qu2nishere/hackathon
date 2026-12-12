@@ -1,4 +1,5 @@
 import { type ClipboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { AnalysisReport } from '@/components/AnalysisReport';
 import { PLATFORM_LIST, PlatformIcon } from '@/components/PlatformIcons';
 import { encodeImageBlob } from '@/content/extract/images';
 import { CATEGORY_LABEL, MAX_IMAGES, MAX_TEXT_LENGTH } from '@/lib/constants';
@@ -17,6 +18,8 @@ interface MessageCheckPageProps {
   settings: Settings;
   onRequireConsent: () => void;
   onChecked: () => void;
+  /** The active chat tab is now another platform (Zalo -> Facebook...): the panel goes back to "Bảo vệ". */
+  onPlatformChange?: (platform: Platform) => void;
 }
 
 const PLATFORM_NAME: Record<Platform, string> = Object.fromEntries(
@@ -42,7 +45,7 @@ const LEVEL_META = {
 } as const;
 
 /** Trang 2: tự động nhận diện nền tảng, nạp mọi tin nhắn + ảnh từ vạch xanh trở xuống trong khung chat đang mở và cho phép gửi kiểm tra. */
-export function MessageCheckPage({ settings, onRequireConsent, onChecked }: MessageCheckPageProps) {
+export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlatformChange }: MessageCheckPageProps) {
   const [detectedPlatform, setDetectedPlatform] = useState<Platform | null>(null);
   const [hasDetectedMessage, setHasDetectedMessage] = useState(false);
   const [collectedCount, setCollectedCount] = useState(0);
@@ -55,9 +58,14 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
   const [linkIds, setLinkIds] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
+  // What the result belongs to: the images as sent (thumbnails in the image report) and whether it was cached.
+  const [sentImages, setSentImages] = useState<ImagePayload[]>([]);
+  const [resultCached, setResultCached] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const revision = useRef(0);
+  // Last chat platform this page loaded from; a tab without a chat in between does not reset it.
+  const lastPlatform = useRef<Platform | null>(null);
 
   const sendTabAction = useCallback(async <T,>(action: ContentMessage): Promise<T | undefined> => {
     return (await browser.runtime.sendMessage({
@@ -71,6 +79,11 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
     const reply = await sendTabAction<LatestMessageReply>({ type: 'GET_LATEST_MESSAGE' }).catch(() => undefined);
     if (id !== revision.current) return;
     const chat = reply?.ok && canScan(settings, reply.platform) ? reply : null;
+    if (chat && lastPlatform.current && chat.platform !== lastPlatform.current && onPlatformChange) {
+      onPlatformChange(chat.platform); // never show one platform's messages in place of another's
+      return;
+    }
+    if (chat) lastPlatform.current = chat.platform;
     const message = chat?.hasMessage ? chat : null;
     setDetectedPlatform(chat?.platform ?? null);
     setHasDetectedMessage(!!message);
@@ -84,7 +97,7 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
     setImageIds(loadedImages.map((_, i) => message?.imageIds?.[i] ?? ''));
     setResult(null);
     setErrorMsg(null);
-  }, [settings, sendTabAction]);
+  }, [settings, sendTabAction, onPlatformChange]);
 
   // Tự động nạp khi mở trang, khi chuyển tab và khi có tin nhắn/ảnh mới xuất hiện trong khung chat
   useEffect(() => {
@@ -180,6 +193,8 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
         return;
       }
       setResult(reply.result);
+      setSentImages(payload.images);
+      setResultCached(reply.cached);
       onChecked();
     } catch {
       setErrorMsg('Không thể gửi kiểm tra lúc này. Vui lòng thử lại sau.');
@@ -217,7 +232,7 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
             </>
           ) : (
             <span className="leading-snug">
-              Mở Zalo, Messenger, Telegram hoặc Discord để tự động nạp tin nhắn
+              Mở Zalo, Messenger, Instagram hoặc Discord để tự động nạp tin nhắn
             </span>
           )}
         </div>
@@ -384,6 +399,9 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
           )}
         </section>
       )}
+
+      {/* Báo cáo chi tiết: nội dung tin nhắn, từng ảnh, từng đường link */}
+      {result && <AnalysisReport result={result} images={sentImages} cached={resultCached} />}
     </div>
   );
 }

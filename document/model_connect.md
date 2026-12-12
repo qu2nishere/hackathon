@@ -114,8 +114,8 @@ Tuỳ chọn hay dùng:
 Chạy lại đúng lệnh trên, **bỏ** `--dry-run`. Script sẽ:
 1. Tạo `manifest.json` (phiên bản model, `preprocess_version`, `sklearn_version`, bản onnxruntime/transformers,
    commit git, thời điểm, danh sách file, metrics).
-2. Đẩy tất cả file trong **một commit**, đồng thời xoá các file model/metadata cũ không còn trong bản mới
-   (giữ `README.md`, `.gitattributes`).
+2. Đẩy tất cả file trong **một commit**, đồng thời xoá các file model/metadata cũ không còn trong bản mới — **chỉ ở
+   thư mục gốc** (giữ `README.md`, `.gitattributes` và mọi thư mục con như `ai_image/` của model CLIP nhận diện ảnh AI).
 3. Gắn tag (`v3`) vào đúng commit đó.
 
 Kết thúc sẽ thấy: `Đã đẩy morex3/scamshield-vi-model @ v3 (...)`.

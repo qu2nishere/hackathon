@@ -1,5 +1,5 @@
 import { isValidServerUrl } from './serverUrl';
-import { CLIENT_API_KEY, CLIENT_VERSION, REQUEST_TIMEOUT_MS } from './constants';
+import { CLIENT_API_KEY, CLIENT_VERSION, IMAGE_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from './constants';
 import type { AnalyzeRequest, AnalyzeResponse, FeedbackRequest, HealthResponse } from './types';
 
 export class ApiError extends Error {
@@ -40,8 +40,11 @@ function base(serverUrl: string): string {
   return new URL(serverUrl).href.replace(/\/+$/, '');
 }
 
+export const analyzeTimeout = (body: AnalyzeRequest) => REQUEST_TIMEOUT_MS + IMAGE_TIMEOUT_MS * body.images.length;
+
 export const postAnalyze = (serverUrl: string, body: AnalyzeRequest) =>
-  request<AnalyzeResponse>(`${base(serverUrl)}/v1/analyze`, { method: 'POST', body: JSON.stringify(body) });
+  request<AnalyzeResponse>(`${base(serverUrl)}/v1/analyze`, { method: 'POST', body: JSON.stringify(body) },
+    analyzeTimeout(body));
 
 export const postFeedback = (serverUrl: string, body: FeedbackRequest) =>
   request<void>(`${base(serverUrl)}/v1/feedback`, { method: 'POST', body: JSON.stringify(body) });

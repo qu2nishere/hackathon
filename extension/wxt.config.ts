@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'ScamShield - Cảnh báo lừa đảo',
     description:
-      'Cảnh báo tin nhắn, hình ảnh và đường link lừa đảo trên Zalo, Messenger, Telegram, Discord.',
+      'Cảnh báo tin nhắn, hình ảnh và đường link lừa đảo trên Zalo, Messenger, Instagram, Discord.',
     permissions: ['storage', 'sidePanel', 'scripting'],
     action: {
       default_title: 'ScamShield — Mở bảng bảo vệ',
@@ -18,10 +18,11 @@ export default defineConfig({
       'https://*.facebook.com/*',
       'https://messenger.com/*',
       'https://*.messenger.com/*',
-      'https://web.telegram.org/*',
+      'https://www.instagram.com/*',
       'https://discord.com/*',
       'https://*.fbcdn.net/*',
       'https://*.fbsbx.com/*',
+      'https://*.cdninstagram.com/*',
       'https://cdn.discordapp.com/*',
       'https://media.discordapp.net/*',
       'https://*.zdn.vn/*',
