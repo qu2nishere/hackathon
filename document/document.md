@@ -725,7 +725,7 @@ input
 
 ### 8.6. Luật phía server (`rules.py`)
 Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống (client không còn bộ lọc riêng). Luật chạy trên văn bản đã chuẩn hoá chống lách và bỏ dấu, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
-- `RULE_OTP_REQUEST`: có (`otp` | `mã xác nhận` | `mã xác thực`) VÀ (`gửi` | `cung cấp` | `đọc`) → +0.35.
+- `RULE_OTP_REQUEST`: có (`otp` | `mã xác nhận` | `mã xác thực`) VÀ (`gửi` | `cung cấp` | `đọc`) → +0.35. Nếu câu **xin mã cho người viết** ("đọc giúp mình mã OTP", "gửi mã xác nhận cho anh") thì điểm tối thiểu là 0.75 (mục 8.8). Câu khuyến cáo ("không đọc mã OTP cho ai") không tính.
 - `RULE_FEE_REQUEST`: (`phí` | `cọc` | `nạp`) VÀ (`nhận` | `rút` | `kích hoạt` | `quà`) → +0.25.
 - `RULE_IMPERSONATION`: nhắc tên ngân hàng/cơ quan + (link không thuộc tên miền chính thức HOẶC yêu cầu tiền) → +0.25.
 - `RULE_LOGIN_BAIT`: `đăng nhập` + (`bình chọn` | `nhận quà` | `trúng thưởng`…) + link không thuộc trang chính thức/phổ biến → +0.85.
@@ -768,6 +768,7 @@ p_rules  = min(1.0, tổng điểm luật)
 risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 - 0.5*p_rules)
 ```
 - Quy tắc ghi đè: có link mức `dangerous` → `risk_score = max(risk_score, 0.95)`.
+- Tin xin mã OTP cho người viết (`RULE_OTP_REQUEST`, mục 8.6) → `risk_score = max(risk_score, 0.75)`, vì câu chữ thường thân mật nên model chấm thấp. Không áp dụng ở chế độ rules-only.
 - Ngưỡng mức: `< 0.40 safe`, `0.40–0.74 suspicious`, `≥ 0.75 dangerous`. **Các ngưỡng/trọng số phải được tinh chỉnh lại trên tập validation** và ghi lại trong `MODEL_CARD.md`.
 - `category`: ưu tiên category của text model nếu `category_confidence ≥ 0.5`; nếu không, lấy theo luật mạnh nhất; nếu chỉ có link xấu → `phishing_account`.
 - `reasons`: sắp xếp theo `weight` giảm dần, tối đa 5. `advice` chọn theo `category`.

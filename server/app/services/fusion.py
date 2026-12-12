@@ -86,6 +86,13 @@ def level_of_score(score: float, rules_only: bool = False) -> str:
     return "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= t_suspicious else "safe"
 
 
+def _apply_decisive_rules(score: float, rule_hits: list[RuleHit], rules_only: bool) -> float:
+    """Asking for an OTP is dangerous however friendly the wording. Rules alone stay at "suspicious"."""
+    if not rules_only and any(h.decisive for h in rule_hits):
+        return max(score, T_DANGEROUS)
+    return score
+
+
 def _text_model_reason(p: float, label: str, code_prefix: str, what: str) -> Reason | None:
     if p >= 0.75:
         return Reason(code=f"{code_prefix}_SCAM", weight=round(W_TEXT * p, 2),
@@ -119,7 +126,8 @@ def score_text_section(p_text: float | None, rule_hits: list[RuleHit], category:
     w_rules = W_RULES_ONLY if rules_only else W_RULES
     p = p_text or 0.0
     p_rules = min(1.0, sum(h.weight for h in rule_hits))
-    score = round(min(1.0, 1 - (1 - W_TEXT * p) * (1 - w_rules * p_rules)), 3)
+    score = _apply_decisive_rules(1 - (1 - W_TEXT * p) * (1 - w_rules * p_rules), rule_hits, rules_only)
+    score = round(min(1.0, score), 3)
     model_reason = _text_model_reason(p, CATEGORY_LABEL.get(category, ""), "TEXT_MODEL", "Nội dung")
     reasons = [model_reason] if model_reason else []
     reasons += [Reason(code=h.code, message=h.message, weight=h.weight) for h in rule_hits]
@@ -136,7 +144,7 @@ def score_image_section(p_ocr_text: float | None, rule_hits: list[RuleHit], rule
     score = 1 - (1 - W_IMAGE * p) * (1 - w_rules * p_rules) * (1 - W_URL * p_url)
     if any(u.risk_level == "dangerous" for u in links or []):
         score = max(score, 0.95)
-    score = round(min(1.0, score), 3)
+    score = round(min(1.0, _apply_decisive_rules(score, rule_hits, rules_only)), 3)
     reasons = []
     if p >= 0.6:
         reasons.append(Reason(code="IMAGE_OCR_SCAM", weight=round(W_IMAGE * p, 2),
@@ -172,7 +180,7 @@ def fuse(text: TextResult | None, images: list[ImageAnalysis], urls: list[UrlAna
     )
     if any(u.risk_level == "dangerous" for u in urls):  # a dangerous link decides alone
         score = max(score, 0.95)
-    score = round(min(1.0, score), 3)
+    score = round(min(1.0, _apply_decisive_rules(score, rule_hits, rules_only)), 3)
     level = "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= t_suspicious else "safe"
 
     # Category

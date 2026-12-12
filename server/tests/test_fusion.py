@@ -1,5 +1,5 @@
 from app.schemas import UrlAnalysis
-from app.services.fusion import fuse
+from app.services.fusion import fuse, score_image_section, score_text_section
 from app.services.rules import RuleHit
 from app.services.text_classifier import TextResult
 
@@ -33,4 +33,13 @@ def test_rules_only_mode_raises_rule_weight():
 def test_rules_only_never_dangerous_from_rules_alone():
     hits = [RuleHit("RULE_OTP_REQUEST", "…", 0.35), RuleHit("RULE_FEE_REQUEST", "…", 0.25),
             RuleHit("RULE_URGENCY", "…", 0.1)]
+    assert fuse(None, [], [], hits, rules_only=True).risk_level == "suspicious"
+
+
+def test_asking_for_otp_is_dangerous_with_model_only():
+    hits = [RuleHit("RULE_OTP_REQUEST", "…", 0.35, "phishing_account", decisive=True)]
+    low = TextResult(0.3, "none", 0.0)
+    assert fuse(low, [], [], hits).risk_level == "dangerous"
+    assert score_text_section(0.3, hits).risk_level == "dangerous"
+    assert score_image_section(0.3, hits).risk_level == "dangerous"
     assert fuse(None, [], [], hits, rules_only=True).risk_level == "suspicious"
