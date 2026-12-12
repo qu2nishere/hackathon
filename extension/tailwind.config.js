@@ -5,12 +5,13 @@ export default {
       colors: {
         forest: {
           ink: '#12291D',
-          muted: '#4D6B59',
+          muted: '#3E5C4A',
           deep: '#15803D',
           leaf: '#16A34A',
           bright: '#22C55E',
           mint: '#E6F7EC',
-          line: '#D8EBE0',
+          surface: '#EDF7F0',
+          line: '#D4E8DC',
           paper: '#F5FAF7',
           cream: '#FFFBEB',
         },
@@ -21,7 +22,7 @@ export default {
       boxShadow: {
         soft: '0 2px 10px rgba(18, 41, 29, 0.06)',
         'soft-md': '0 6px 20px rgba(18, 41, 29, 0.09)',
-        'soft-green': '0 10px 28px rgba(22, 163, 74, 0.22)',
+        'soft-green': '0 10px 26px rgba(21, 128, 61, 0.22)',
       },
     },
   },

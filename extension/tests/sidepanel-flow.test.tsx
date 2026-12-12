@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing';
 import { messengerAdapter } from '@/content/adapters/messenger';
+import { MessageCheckPage } from '@/components/MessageCheckPage';
 import SidePanelApp from '@/entrypoints/sidepanel/App';
 import { DEFAULT_SETTINGS } from '@/lib/settings';
 import { bumpStats } from '@/lib/stats';
@@ -62,11 +63,15 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
           health: { status: 'ok', model_loaded: false, model_version: 'rules-only', ocr_loaded: false, uptime_s: 1 },
         };
       }
+      if (msg?.type === 'FEEDBACK') {
+        return { ok: true };
+      }
       if (msg?.type === 'ANALYZE' && msg.payload) {
         await bumpStats(true);
         return {
           ok: true,
           cached: false,
+          contentHash: 'hash-1',
           result: {
             request_id: 'test-1',
             risk_level: 'dangerous',
@@ -96,7 +101,37 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
     vi.restoreAllMocks();
   });
 
-  it('khóa nút tê tê khi chưa đồng ý -> tick đồng ý -> bật bảo vệ -> tự nạp tin từ DOM Messenger -> gửi kiểm tra ra cảnh báo Nguy hiểm', async () => {
+  it('counts Unicode characters consistently in the preview and manual input', async () => {
+    vi.mocked(fakeBrowser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true, platform: 'messenger', hasMessage: true, textTruncated: true,
+      text: '🙂'.repeat(500), links: [], images: [],
+    });
+    await act(async () => {
+      root.render(<MessageCheckPage
+        settings={{ ...DEFAULT_SETTINGS, enabled: true, consentGiven: true }}
+        onRequireConsent={vi.fn()} onChecked={vi.fn()}
+      />);
+    });
+    const input = host.querySelector<HTMLTextAreaElement>('#preview-text')!;
+    // the counter sits at the bottom-right of the box and counts characters, not UTF-16 units
+    expect(host.querySelector('[data-testid="text-counter"]')?.textContent).toBe('500/500');
+    expect(host.textContent).toContain('500 ký tự cuối');
+    const value = 'a'.repeat(499) + '🙂';
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value + 'b');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(input.value).toBe(value);
+    expect(host.querySelector('[data-testid="text-counter"]')?.textContent).toBe('500/500');
+    expect(host.textContent).not.toContain('500 ký tự cuối');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'xin chào');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="text-counter"]')?.textContent).toBe('8/500'); // always shown
+  });
+
+  it('khóa nút tê tê khi chưa đồng ý -> tick đồng ý -> bật bảo vệ -> tự nạp tin từ DOM Messenger -> gửi kiểm tra ra cảnh báo Nguy hiểm và góp ý được', async () => {
     await act(async () => {
       root.render(React.createElement(SidePanelApp));
     });
@@ -135,22 +170,31 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
     });
     await flushUi();
 
-    expect(host.textContent).toContain('Tự động nạp từ Messenger');
+    expect(host.textContent).toContain('Đang đọc từ Messenger');
     const textarea = host.querySelector<HTMLTextAreaElement>('#preview-text')!;
     expect(textarea.value).toContain('Vietcombank thông báo');
-    expect(host.textContent).toContain('https://vietcornbank-xacminh.top/');
+    expect(host.textContent).toContain('vietcornbank-xacminh.top');
 
-    // 4. Bấm "Gửi kiểm tra" → nhận kết quả và hiển thị cảnh báo Nguy hiểm + lý do + lời khuyên
-    const sendBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Gửi kiểm tra')!;
+    // 4. Bấm "Kiểm tra tin nhắn này" → nhận kết quả và hiển thị cảnh báo Nguy hiểm dễ hiểu + lời khuyên
+    const sendBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Kiểm tra tin nhắn này'))!;
     await act(async () => {
       sendBtn.click();
     });
     await flushUi();
 
     expect(host.textContent).toContain('Nguy hiểm — có thể là lừa đảo');
-    expect(host.textContent).toContain('96%');
+    expect(host.textContent).toContain('Mức rủi ro: Cao');
     expect(host.textContent).toContain('Đánh cắp tài khoản / OTP');
     expect(host.textContent).toContain('Yêu cầu cung cấp mã OTP hoặc mật khẩu');
+    expect(host.textContent).toContain('Bạn nên làm gì ngay?');
+
+    // 4b. Góp ý kết quả sai hoạt động bình thường
+    const feedbackBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Báo tin an toàn'))!;
+    await act(async () => {
+      feedbackBtn.click();
+    });
+    await flushUi();
+    expect(host.textContent).toContain('Cảm ơn bạn đã góp ý');
 
     // 5. Tin mới trong cùng nền tảng (Messenger) được nạp tự động theo thời gian thực, vẫn ở trang Kiểm tra
     await act(async () => {
@@ -164,7 +208,7 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
       );
     });
     await flushUi();
-    expect(host.textContent).toContain('Tự động nạp từ Messenger');
+    expect(host.textContent).toContain('Đang đọc từ Messenger');
     expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('Chiều nay 5h đi ăn lẩu không?');
 
     // 6. Chuyển sang tab của nền tảng khác (Discord) → quay về trang "Bảo vệ", không nạp tin của Discord
@@ -180,5 +224,135 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
     expect(host.textContent).toContain('Đang bật bảo vệ');
     expect(host.textContent).toContain('1Đã kiểm tra');
     expect(host.textContent).toContain('1Đã cảnh báo');
+  });
+
+  it('chuyển sang người trò chuyện khác trong cùng 1 nền tảng → tự quay về tab Bảo vệ', async () => {
+    await fakeBrowser.storage.local.set({ settings: { ...DEFAULT_SETTINGS, consentGiven: true, enabled: true } });
+    vi.mocked(fakeBrowser.runtime.sendMessage).mockImplementation(async (rawMsg) => {
+      const msg = rawMsg as { type?: string; action?: { type?: string } };
+      if (msg?.type === 'HEALTH') {
+        return { ok: true, health: { status: 'ok', model_loaded: false, model_version: 'rules-only', ocr_loaded: false, uptime_s: 1 } };
+      }
+      if (msg?.type === 'TAB_ACTION' && msg.action?.type === 'GET_LATEST_MESSAGE') {
+        return {
+          ok: true, platform: 'zalo', conversationId: 'tab1:1', hasMessage: true,
+          text: 'Tin của người A', links: [], images: [], count: 1,
+        };
+      }
+      return { ok: false };
+    });
+
+    await act(async () => {
+      root.render(React.createElement(SidePanelApp));
+    });
+    await flushUi();
+
+    const checkTabBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Kiểm tra tin')!;
+    await act(async () => {
+      checkTabBtn.click();
+    });
+    await flushUi();
+    expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('Tin của người A');
+
+    // Đổi người trò chuyện trên cùng tab Zalo → nhận CONVERSATION_CHANGED → quay về trang Bảo vệ
+    await act(async () => {
+      await fakeBrowser.runtime.onMessage.trigger(
+        { type: 'CONVERSATION_CHANGED', platform: 'zalo', conversationId: 'tab1:2' },
+        { id: fakeBrowser.runtime.id, tab: { active: true } } as never,
+      );
+    });
+    await flushUi();
+    expect(host.querySelector('#preview-text')).toBeNull();
+    expect(host.textContent).toContain('Đang bật bảo vệ');
+
+    // Mở lại "Kiểm tra tin" (người B), rồi đổi sang người C qua conversationId mới khi tab cập nhật
+    vi.mocked(fakeBrowser.runtime.sendMessage).mockImplementation(async (rawMsg) => {
+      const msg = rawMsg as { type?: string; action?: { type?: string } };
+      if (msg?.type === 'TAB_ACTION' && msg.action?.type === 'GET_LATEST_MESSAGE') {
+        return {
+          ok: true, platform: 'zalo', conversationId: 'tab1:2', hasMessage: true,
+          text: 'Tin của người B', links: [], images: [], count: 1,
+        };
+      }
+      return { ok: false };
+    });
+    const checkTabBtn2 = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Kiểm tra tin')!;
+    await act(async () => {
+      checkTabBtn2.click();
+    });
+    await flushUi();
+    expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('Tin của người B');
+
+    await act(async () => {
+      vi.mocked(fakeBrowser.runtime.sendMessage).mockResolvedValueOnce({
+        ok: true, platform: 'zalo', conversationId: 'tab1:3', hasMessage: true,
+        text: 'Tin của người C', links: [], images: [], count: 1,
+      });
+      await fakeBrowser.runtime.onMessage.trigger(
+        { type: 'LATEST_MESSAGE_UPDATED', platform: 'zalo', conversationId: 'tab1:3' },
+        { id: fakeBrowser.runtime.id, tab: { active: true } } as never,
+      );
+    });
+    await flushUi();
+    expect(host.querySelector('#preview-text')).toBeNull();
+    expect(host.textContent).not.toContain('Tin của người C');
+    expect(host.textContent).toContain('Đang bật bảo vệ');
+  });
+
+  it('chuyển đổi giữa 2 nút Tùy chọn và Tin nhắn gần nhất gửi đúng SET_SELECTION_MODE xuống trang chat', async () => {
+    const actions: Array<{ type?: string; mode?: string }> = [];
+    vi.mocked(fakeBrowser.runtime.sendMessage).mockImplementation(async (rawMsg) => {
+      const msg = rawMsg as { type?: string; action?: { type?: string; mode?: string } };
+      if (msg?.type === 'TAB_ACTION' && msg.action) {
+        actions.push(msg.action);
+        if (msg.action.type === 'SET_SELECTION_MODE' && msg.action.mode === 'custom') {
+          return {
+            ok: true, platform: 'zalo', selectionMode: 'custom', conversationId: 'z:1',
+            hasMessage: false, text: '', links: [], images: [], count: 0, total: 5,
+          };
+        }
+        return {
+          ok: true, platform: 'zalo', selectionMode: 'latest', conversationId: 'z:1',
+          hasMessage: true, text: '10 tin gần nhất', links: [], images: [], count: 10, total: 10,
+        };
+      }
+      return { ok: false };
+    });
+
+    await act(async () => {
+      root.render(<MessageCheckPage
+        settings={{ ...DEFAULT_SETTINGS, enabled: true, consentGiven: true }}
+        onRequireConsent={vi.fn()} onChecked={vi.fn()}
+      />);
+    });
+    await flushUi();
+
+    const customBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Tùy chọn')!;
+    const latestBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Tin nhắn gần nhất')!;
+    expect(latestBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(customBtn.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      customBtn.click();
+    });
+    await flushUi();
+    expect(customBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(actions).toContainEqual({ type: 'SET_SELECTION_MODE', mode: 'custom' });
+    expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('');
+
+    await act(async () => {
+      latestBtn.click();
+      // Mô phỏng sự kiện LATEST_MESSAGE_UPDATED bắn về trong lúc SET_SELECTION_MODE đang chờ ảnh nén
+      await fakeBrowser.runtime.onMessage.trigger(
+        { type: 'LATEST_MESSAGE_UPDATED', platform: 'zalo', conversationId: 'z:1' },
+        { id: fakeBrowser.runtime.id, tab: { active: true } } as never,
+      );
+    });
+    await flushUi();
+    expect(latestBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(latestBtn.disabled).toBe(false);
+    expect(customBtn.disabled).toBe(false);
+    expect(actions).toContainEqual({ type: 'SET_SELECTION_MODE', mode: 'latest' });
+    expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('10 tin gần nhất');
   });
 });

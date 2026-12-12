@@ -1,4 +1,5 @@
 import mascotUrl from '@/assets/pangolin-mascot.png';
+import { AlertTriangleIcon, CheckIcon, MoonIcon } from '@/components/Icons';
 
 export type MascotMood = 'happy' | 'alert' | 'sleep';
 
@@ -8,16 +9,14 @@ interface PangolinMascotProps {
   className?: string;
 }
 
-const MOOD_BADGE: Record<MascotMood, { text: string; cls: string }> = {
-  happy: { text: '✓', cls: 'bg-forest-leaf text-white' },
-  alert: { text: '!', cls: 'bg-amber-400 text-forest-ink' },
-  sleep: { text: 'Zzz', cls: 'bg-slate-200 text-slate-700' },
+const MOOD_STYLE: Record<MascotMood, string> = {
+  happy: 'bg-forest-leaf text-white',
+  alert: 'bg-amber-400 text-forest-ink',
+  sleep: 'bg-slate-200 text-slate-700',
 };
 
-/** Linh vật tê tê thân thiện của ScamShield cho trang cài đặt. */
+/** Linh vật tê tê thân thiện của ScamShield cho trang cài đặt và quyền riêng tư. */
 export function PangolinMascot({ mood = 'happy', size = 84, className = '' }: PangolinMascotProps) {
-  const badge = MOOD_BADGE[mood];
-
   return (
     <div
       className={`relative inline-block select-none ${className}`}
@@ -29,14 +28,20 @@ export function PangolinMascot({ mood = 'happy', size = 84, className = '' }: Pa
         width={size}
         height={size}
         className={`h-full w-full rounded-full object-cover shadow-soft-md ring-2 ring-white/90 transition-all ${
-          mood === 'sleep' ? 'opacity-80 grayscale-[45%]' : ''
+          mood === 'sleep' ? 'opacity-85 grayscale-[35%]' : ''
         }`}
       />
       <span
         aria-hidden="true"
-        className={`absolute -bottom-0.5 -right-0.5 inline-flex min-w-[24px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none shadow-soft ring-2 ring-white ${badge.cls}`}
+        className={`absolute -bottom-0.5 -right-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-soft ring-2 ring-white ${MOOD_STYLE[mood]}`}
       >
-        {badge.text}
+        {mood === 'happy' ? (
+          <CheckIcon size={14} strokeWidth={2.5} />
+        ) : mood === 'alert' ? (
+          <AlertTriangleIcon size={14} strokeWidth={2.2} />
+        ) : (
+          <MoonIcon size={13} strokeWidth={2.2} />
+        )}
       </span>
     </div>
   );

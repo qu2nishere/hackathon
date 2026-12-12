@@ -1,4 +1,4 @@
-import { MAX_IMAGES, MAX_LINKS } from '@/lib/constants';
+import { INITIAL_SCAN_LIMIT, MAX_IMAGES, MAX_LINKS } from '@/lib/constants';
 import { buildPayload } from '@/lib/payload';
 import { canScan, type Settings } from '@/lib/settings';
 import type { NormalizedMessage } from '@/lib/types';
@@ -16,7 +16,7 @@ export async function prepareMessage(m: NormalizedMessage, settings: Settings) {
  * only messages from the other side, texts in conversation order, links and images in the same order up to the server limits.
  */
 export async function prepareCollected(msgs: NormalizedMessage[], settings: Settings) {
-  const usable = msgs.filter((m) => canScan(settings, m.platform) && m.isIncoming);
+  const usable = msgs.filter((m) => canScan(settings, m.platform) && m.isIncoming).slice(-INITIAL_SCAN_LIMIT);
   const first = usable[0];
   if (!first) return null;
   const text = usable.map((m) => m.text.trim()).filter(Boolean).join('\n');
@@ -29,16 +29,26 @@ export async function prepareCollected(msgs: NormalizedMessage[], settings: Sett
       linkIds.push(m.id);
     }
   }
-  const images: Awaited<ReturnType<typeof encodeImages>> = [];
-  const imageIds: string[] = [];
+  const candidateImages: Array<{ id: string; ref: NormalizedMessage['images'][number] }> = [];
   for (const m of settings.analyzeImages ? usable : []) {
     for (const ref of m.images) {
+      if (candidateImages.length >= MAX_IMAGES) break;
+      candidateImages.push({ id: m.id, ref });
+    }
+    if (candidateImages.length >= MAX_IMAGES) break;
+  }
+  const encodedList = await Promise.all(
+    candidateImages.map(async ({ id, ref }) => ({ id, encoded: await encodeImages([ref], first.platform) })),
+  );
+  const images: Awaited<ReturnType<typeof encodeImages>> = [];
+  const imageIds: string[] = [];
+  for (const item of encodedList) {
+    for (const img of item.encoded) {
       if (images.length >= MAX_IMAGES) break;
-      const encoded = await encodeImages([ref], first.platform);
-      images.push(...encoded);
-      encoded.forEach(() => imageIds.push(m.id));
+      images.push(img);
+      imageIds.push(item.id);
     }
   }
   const payload = buildPayload({ platform: first.platform, text, links, images });
-  return payload && { payload, count: usable.length, imageIds, linkIds };
+  return payload && { payload, count: usable.length, imageIds, linkIds, textTruncated: payload.text !== text };
 }

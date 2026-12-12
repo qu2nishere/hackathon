@@ -1,8 +1,9 @@
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { CONTAINER_MAX_RETRIES, CONTAINER_RETRY_MS, DEBOUNCE_MS, INITIAL_SCAN_LIMIT, MAX_IMAGES } from '@/lib/constants';
+import type { SelectionMode } from '@/lib/messages';
 import type { NormalizedMessage } from '@/lib/types';
 import type { PlatformAdapter } from './adapters/types';
-import { MessageMarks } from './ui/messageMarks';
+import { type MarkLimit, MessageMarks } from './ui/messageMarks';
 import { findFullWidthRow, SCAN_LINE_HOST_CLASS, ScanStartLine } from './ui/scanStartLine';
 
 export interface ObserverHooks {
@@ -10,19 +11,29 @@ export interface ObserverHooks {
   /** Messages newly collected (or whose content changed) inside the scan scope, newest first. */
   onMessages?(msgs: NormalizedMessage[]): void;
   onPreview?(latest: NormalizedMessage): void;
+  /** Fired when the user switches to a different conversation within the same platform tab. */
+  onConversationChange?(): void;
 }
 
 export interface ObserverHandle {
   /** Re-attach after settings or location change. */
   refresh(): void;
-  /** Ticked messages from the green line down, oldest first. Survives rows being unmounted on scroll. */
+  /** Selected messages (from the green line down in 'latest', or user-ticked in 'custom'), oldest first. */
   collected(): NormalizedMessage[];
-  /** All collected messages below the line, ticked or not. */
+  /** Number of available incoming messages in scope/view. */
   total(): number;
-  /** Untick / tick a collected message (same as clicking its green circle). */
+  /** Active selection mode ('latest' = scan line, 'custom' = tick circles). */
+  mode(): SelectionMode;
+  /** Switch between latest 10 (green line, no circles) and custom picking (circles, no green line). */
+  setMode(next: SelectionMode): void;
+  /** Opaque local id of the active conversation (changes whenever the user opens a different chat). */
+  conversationId(): string;
+  /** Immediately check if the user switched conversations and flush the new one if needed. */
+  syncConversation(): boolean;
+  /** Untick / tick a collected message (same as clicking its circle). */
   toggle(id: string): void;
   setIncluded(id: string, included: boolean): void;
-  /** Same as dropping the green line at viewport Y. */
+  /** Same as dropping the green line at viewport Y (in 'latest' mode). */
   moveStartTo(clientY: number): void;
 }
 
@@ -56,54 +67,130 @@ function signatureOf(m: NormalizedMessage): string {
   return [m.isIncoming ? 'in' : 'out', m.text, m.links.join('\n'), m.images.map((i) => i.src).join('\n')].join('\u0000');
 }
 
+function isNearBottom(el: HTMLElement): boolean {
+  for (let cur: HTMLElement | null = el; cur; cur = cur.parentElement) {
+    const { overflowY } = getComputedStyle(cur);
+    if (/(auto|scroll|overlay)/.test(overflowY) && cur.scrollHeight > cur.clientHeight + 80) {
+      return cur.scrollHeight - cur.scrollTop - cur.clientHeight < 120;
+    }
+  }
+  return false;
+}
+
+function sortChronologically(msgs: NormalizedMessage[]): NormalizedMessage[] {
+  return [...msgs].sort((a, b) => {
+    if (a.element === b.element || !a.element.isConnected || !b.element.isConnected) return 0;
+    const pos = a.element.compareDocumentPosition(b.element);
+    if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  });
+}
+
 /**
- * Scan scope: when protection turns on for a conversation, the start is fixed at the 50th newest message
- * (marked with a green line). Messages from there down are collected once into an ordered store, plus every
- * new message that arrives below. Messages are only collected for the Side Panel; nothing is analysed here.
- * Older messages loaded above the line are never read, and scrolling (which makes the chat app mount and
- * unmount rows) never moves the start or changes what has been collected.
+ * Scan scope with two user-controlled modes across all 4 chat platforms:
+ * - 'latest' (default): green horizontal start line at the 10th newest incoming message, no tick circles.
+ * - 'custom': no horizontal line; tick circles on every visible incoming message so the user picks up to
+ *   10 messages and up to 3 images.
  */
 export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContext, hooks: ObserverHooks): ObserverHandle {
   let observer: MutationObserver | undefined;
   let timer: number | undefined;
   let retryId: number | undefined;
+  let clickTimerA: number | undefined;
+  let clickTimerB: number | undefined;
   let container: HTMLElement | null = null;
-  // The start is the exact row the line sits on; its id is only a fallback when the app re-renders that row.
+  const sessionToken = Math.random().toString(36).slice(2, 10);
+  let conversationEpoch = 0;
+  let currentConvKey: string | null = null;
+  let currentMode: SelectionMode = 'latest';
+  // Latest-mode state: start row for the green line + rolling window of incoming messages.
   let startEl: HTMLElement | null = null;
   let startId: string | null = null;
-  // Ids of every message inside the scope (incoming and own), used to find the scope again after re-renders.
+  // The user moved the line: the 10 messages right under it are the ones checked, newer ones stay unticked.
+  // Not pinned (default): the line follows new messages so the 10 newest are always checked.
+  let pinned = false;
   let scopeIds = new Set<string>();
-  // Collected messages (other side only) in conversation order, keyed by message id.
   let store = new Map<string, { msg: NormalizedMessage; sig: string }>();
-  // Messages the user unticked: still in scope, but left out of the Side Panel.
   let excluded = new Set<string>();
-  const line = new ScanStartLine({ onDrop: (y) => moveStartTo(y) });
+  // Custom-mode state: pool of rendered incoming messages + user's explicit selection.
+  let customPool = new Map<string, NormalizedMessage>();
+  let customSelected = new Map<string, NormalizedMessage>();
+
+  const line = new ScanStartLine({
+    onDrop: (y) => moveStartTo(y),
+  });
   const marks = new MessageMarks((id) => toggle(id));
+
+  const conversationId = () => `${sessionToken}:${conversationEpoch}`;
 
   const reset = () => {
     startEl = null;
     startId = null;
+    pinned = false;
     scopeIds = new Set();
     store = new Map();
     excluded = new Set();
+    customPool = new Map();
+    customSelected = new Map();
     marks.clear();
   };
 
-  const included = () => [...store.values()].map((e) => e.msg).filter((m) => !excluded.has(m.id));
   const photoOnly = (m: NormalizedMessage) => m.images.length > 0 && !m.text.trim() && !m.links.length;
-  const imagesUsed = () => included().reduce((n, m) => n + m.images.length, 0);
-  /**
-   * Only MAX_IMAGES photos go to the Side Panel. Photo-only messages past the limit (walking down from the line)
-   * start unticked, like a message the user left out. Unticking a photo never ticks another one: the user picks.
-   */
-  const enforceImageLimit = () => {
-    for (const id of imageOverflow(included())) excluded.add(id);
+  /** The INITIAL_SCAN_LIMIT incoming messages right under the green line (store keeps them top-down). */
+  const windowIds = () => new Set([...store.keys()].slice(0, INITIAL_SCAN_LIMIT));
+  const latestIncluded = () => {
+    const win = windowIds();
+    return [...store.values()].map((e) => e.msg).filter((m) => win.has(m.id) && !excluded.has(m.id));
   };
-  /** Unticked photo-only message that cannot be ticked now: the limit is reached. */
-  const isLimited = (m: NormalizedMessage) => excluded.has(m.id) && photoOnly(m) && imagesUsed() >= MAX_IMAGES;
+  const latestImagesUsed = () => latestIncluded().reduce((n, m) => n + m.images.length, 0);
+  const customImagesUsed = () => [...customSelected.values()].reduce((n, m) => n + m.images.length, 0);
 
-  /** One tick circle per collected (incoming) row from the line down; none above the line or on own rows. */
-  const syncMarks = (allEls: HTMLElement[], parsed: (NormalizedMessage | null)[], fromIdx: number) => {
+  const collected = (): NormalizedMessage[] =>
+    currentMode === 'custom' ? sortChronologically([...customSelected.values()]) : latestIncluded();
+
+  const enforceImageLimit = () => {
+    for (const id of imageOverflow(latestIncluded())) excluded.add(id);
+  };
+
+  const latestLimitOf = (m: NormalizedMessage): MarkLimit => {
+    if (!windowIds().has(m.id)) return 'window';
+    return excluded.has(m.id) && photoOnly(m) && latestImagesUsed() >= MAX_IMAGES ? 'images' : false;
+  };
+  const latestChecked = (id: string) => windowIds().has(id) && !excluded.has(id);
+
+  const customLimitOf = (m: NormalizedMessage): MarkLimit => {
+    if (customSelected.has(m.id)) return false;
+    if (customSelected.size >= INITIAL_SCAN_LIMIT) return 'messages';
+    if (photoOnly(m) && customImagesUsed() >= MAX_IMAGES) return 'images';
+    return false;
+  };
+
+  const switchConversation = (nextKey: string | null) => {
+    const hadActive =
+      conversationEpoch > 0 &&
+      (store.size > 0 || customPool.size > 0 || startId !== null || currentConvKey !== null);
+    currentConvKey = nextKey;
+    currentMode = 'latest';
+    conversationEpoch++;
+    reset();
+    line.hide();
+    if (hadActive) hooks.onConversationChange?.();
+  };
+
+  const checkConversationChange = (): boolean => {
+    const nextKey = adapter.getConversationKey?.() ?? null;
+    if (nextKey && currentConvKey && nextKey !== currentConvKey) {
+      switchConversation(nextKey);
+      schedule();
+      return true;
+    }
+    if (nextKey && !currentConvKey) currentConvKey = nextKey;
+    return false;
+  };
+
+  /** Show tick circles on collected incoming messages from the green line down ('latest' mode). */
+  const syncLatestMarks = (allEls: HTMLElement[], parsed: (NormalizedMessage | null)[], fromIdx: number) => {
     const keep = new Set<HTMLElement>();
     if (container && fromIdx !== -1) {
       for (let i = fromIdx; i < allEls.length; i++) {
@@ -111,19 +198,59 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
         if (!m?.isIncoming || !store.has(m.id)) continue;
         const row = findFullWidthRow(allEls[i]!, container);
         keep.add(row);
-        marks.ensure(row, m.id, !excluded.has(m.id), allEls[i]!, isLimited(store.get(m.id)!.msg));
+        marks.ensure(row, m.id, latestChecked(m.id), allEls[i]!, latestLimitOf(store.get(m.id)!.msg));
+      }
+    }
+    marks.retain(keep);
+  };
+
+  /** Show tick circles on all visible incoming messages ('custom' mode). */
+  const syncCustomMarks = (allEls: HTMLElement[], parsed: (NormalizedMessage | null)[]) => {
+    const keep = new Set<HTMLElement>();
+    if (container) {
+      for (let i = 0; i < allEls.length; i++) {
+        const m = parsed[i];
+        if (!m?.isIncoming) continue;
+        customPool.set(m.id, m);
+        if (customSelected.has(m.id)) customSelected.set(m.id, m);
+        const row = findFullWidthRow(allEls[i]!, container);
+        keep.add(row);
+        marks.ensure(row, m.id, customSelected.has(m.id), allEls[i]!, customLimitOf(m));
       }
     }
     marks.retain(keep);
   };
 
   const toggle = (id: string) => {
+    if (currentMode === 'custom') {
+      const msg = customSelected.get(id) ?? customPool.get(id);
+      if (!msg || customLimitOf(msg)) return;
+      if (customSelected.has(id)) customSelected.delete(id);
+      else customSelected.set(id, msg);
+      marks.syncStates(
+        (msgId) => customSelected.has(msgId),
+        (msgId) => {
+          const m = customSelected.get(msgId) ?? customPool.get(msgId);
+          return m ? customLimitOf(m) : false;
+        },
+      );
+      notifyPanel(msg);
+      return;
+    }
+
     const entry = store.get(id);
-    if (!entry || isLimited(entry.msg)) return; // limit reached: untick another photo first
+    if (!entry || latestLimitOf(entry.msg)) return;
     if (excluded.has(id)) excluded.delete(id);
     else excluded.add(id);
-    schedule(); // refresh circles and the line count
-    notifyPanel(store.get(id)!.msg);
+    marks.syncStates(
+      (msgId) => latestChecked(msgId),
+      (msgId) => {
+        const e = store.get(msgId);
+        return e ? latestLimitOf(e.msg) : false;
+      },
+    );
+    line.setCount(latestIncluded().length);
+    notifyPanel(entry.msg);
   };
 
   const notifyPanel = (latest: NormalizedMessage) => hooks.onPreview?.(latest);
@@ -144,30 +271,57 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
     return idx;
   };
 
+  const updateLatestScope = (allEls: HTMLElement[], parsed: (NormalizedMessage | null)[]) => {
+    if (!container) return;
+    if (!pinned && store.size > INITIAL_SCAN_LIMIT) {
+      store = new Map([...store].slice(-INITIAL_SCAN_LIMIT));
+      scopeIds = new Set(store.keys());
+      startId = store.keys().next().value!;
+      startEl = allEls[parsed.findIndex((m) => m?.isIncoming && m.id === startId)] ?? null;
+    }
+    for (const id of excluded) if (!store.has(id)) excluded.delete(id);
+    enforceImageLimit();
+    const idx = findStartIndex(allEls, parsed);
+    if (startEl?.isConnected && allEls[idx] === startEl) line.show(startEl, container, latestIncluded().length);
+    else line.detach();
+    syncLatestMarks(allEls, parsed, idx);
+  };
+
   const flush = () => {
     timer = undefined;
     if (!hooks.isActive() || !container?.isConnected) return;
+    if (checkConversationChange()) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
     const allEls = adapter.findMessageElements(container);
     const parsed = allEls.map((el) => adapter.parse(el));
 
+    if (currentMode === 'custom') {
+      line.hide();
+      syncCustomMarks(allEls, parsed);
+      return;
+    }
+
+    if (startId !== null && findStartIndex(allEls, parsed) === -1 && store.size > 0 && parsed.some(Boolean) && isNearBottom(container)) {
+      switchConversation(adapter.getConversationKey?.() ?? null);
+    }
+
     if (startId === null) {
-      // First pass for this conversation: fix the start at the 50th newest message.
-      const firstIdx = pickStartIndex(allEls.length);
-      const offset = parsed.slice(firstIdx).findIndex(Boolean);
-      if (offset === -1) return line.hide();
-      startEl = allEls[firstIdx + offset]!;
-      startId = parsed[firstIdx + offset]!.id;
+      const incoming = parsed.flatMap((m, i) => (m?.isIncoming ? [i] : []));
+      const firstIdx = incoming[pickStartIndex(incoming.length)];
+      if (firstIdx === undefined) return line.hide();
+      startEl = allEls[firstIdx]!;
+      startId = parsed[firstIdx]!.id;
     }
 
     const startIdx = findStartIndex(allEls, parsed);
     if (startIdx === -1) {
       // Every in-scope row is unmounted (user scrolled far away). Keep what was collected; wait for them.
       line.detach();
-      syncMarks(allEls, parsed, -1);
+      syncLatestMarks(allEls, parsed, -1);
       return;
     }
-    const lineEl = startEl?.isConnected && allEls[startIdx] === startEl ? startEl : null;
-
     const fresh: NormalizedMessage[] = [];
     for (let i = startIdx; i < allEls.length; i++) {
       const msg = parsed[i];
@@ -179,31 +333,64 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
       store.set(msg.id, { msg, sig }); // Map keeps first-insertion order, so updates stay in place.
       fresh.push(msg);
     }
-    enforceImageLimit();
-    if (lineEl) line.show(lineEl, container, included().length);
-    else line.detach(); // start row unmounted while scrolling; never move the line elsewhere
-    syncMarks(allEls, parsed, startIdx);
-    if (!fresh.length) return;
-    fresh.reverse(); // newest first
-    hooks.onMessages?.(fresh);
-    notifyPanel(fresh[0]!);
+    updateLatestScope(allEls, parsed);
+    const win = windowIds();
+    const kept = fresh.filter((m) => win.has(m.id)).reverse(); // a message below the 10 under a moved line: not sent
+    if (!kept.length) return;
+    hooks.onMessages?.(kept);
+    notifyPanel(kept[0]!);
+  };
+
+  const setMode = (next: SelectionMode) => {
+    if (!hooks.isActive()) return;
+    window.clearTimeout(timer);
+    timer = undefined;
+    currentMode = next;
+    if (next === 'custom') {
+      customPool = new Map();
+      customSelected = new Map();
+      line.hide();
+      flush();
+    } else {
+      marks.clear();
+      startEl = null;
+      startId = null;
+      pinned = false;
+      scopeIds = new Set();
+      store = new Map();
+      excluded = new Set();
+      flush();
+    }
   };
 
   /**
-   * The user dragged the green line and dropped it at viewport Y. The new start is the first message whose
-   * middle is below the drop point. The collection is rebuilt from the rendered rows from there down; messages
-   * collected earlier whose rows are not rendered right now (scrolled away below) are kept after them.
+   * The user dragged the green line and dropped it at viewport Y ('latest' mode).
    */
   const moveStartTo = (clientY: number) => {
-    if (!hooks.isActive() || !container?.isConnected) return;
+    if (currentMode !== 'latest' || !hooks.isActive() || !container?.isConnected) return;
     const allEls = adapter.findMessageElements(container);
     const parsed = allEls.map((el) => adapter.parse(el));
-    const middle = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect();
-      return r.top + r.height / 2;
-    };
-    let newIdx = parsed.findIndex((m, i) => m && middle(allEls[i]!) >= clientY);
-    if (newIdx === -1) newIdx = parsed.findLastIndex(Boolean);
+    const candidates: Array<{ idx: number; mid: number }> = [];
+    for (let i = 0; i < allEls.length; i++) {
+      if (!parsed[i]) continue;
+      const r = allEls[i]!.getBoundingClientRect();
+      // Ignore hidden/unlaid-out rows when real geometry exists, while still working in jsdom tests.
+      if (r.height > 0) candidates.push({ idx: i, mid: r.top + r.height / 2 });
+    }
+    let newIdx = -1;
+    if (candidates.length > 0) {
+      // Pick the visually highest rendered message whose midpoint sits at or below the drop point
+      // (works identically for both top-down lists and Messenger's column-reverse lists).
+      let bestAbove: { idx: number; mid: number } | null = null;
+      let lowest: { idx: number; mid: number } = candidates[0]!;
+      for (const c of candidates) {
+        if (c.mid > lowest.mid) lowest = c;
+        if (c.mid >= clientY && (!bestAbove || c.mid < bestAbove.mid)) bestAbove = c;
+      }
+      newIdx = (bestAbove ?? lowest).idx;
+    } else {
+      newIdx = parsed.findLastIndex(Boolean);
+    }
     const target = parsed[newIdx];
     if (!target || allEls[newIdx] === startEl) return;
 
@@ -223,17 +410,29 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
 
     store = nextStore;
     scopeIds = nextScope;
-    for (const id of [...excluded]) if (!store.has(id)) excluded.delete(id);
-    enforceImageLimit();
     startEl = allEls[newIdx]!;
     startId = target.id;
-    line.show(startEl, container, included().length);
-    syncMarks(allEls, parsed, newIdx);
-    notifyPanel(target); // tell the Side Panel to reload what is collected now
+    pinned = true;
+    updateLatestScope(allEls, parsed);
+    notifyPanel(target);
   };
 
   const schedule = () => {
     if (timer === undefined) timer = window.setTimeout(flush, DEBOUNCE_MS);
+  };
+
+  const clearClickTimers = () => {
+    window.clearTimeout(clickTimerA);
+    window.clearTimeout(clickTimerB);
+    clickTimerA = undefined;
+    clickTimerB = undefined;
+  };
+
+  const onDocumentClick = () => {
+    if (!hooks.isActive() || !adapter.getConversationKey) return;
+    clearClickTimers();
+    clickTimerA = window.setTimeout(() => checkConversationChange(), 60);
+    clickTimerB = window.setTimeout(() => checkConversationChange(), 250);
   };
 
   const stop = () => {
@@ -241,19 +440,37 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
     observer = undefined;
     window.clearTimeout(timer);
     window.clearInterval(retryId);
+    clearClickTimers();
+    document.removeEventListener('click', onDocumentClick, { capture: true });
     timer = undefined;
     container = null;
+    currentMode = 'latest';
     reset();
     line.hide();
   };
 
-  const attach = () => {
+  const attach = (notifyIfSwitched = false) => {
+    const hadActive =
+      notifyIfSwitched &&
+      conversationEpoch > 0 &&
+      (store.size > 0 || customPool.size > 0 || startId !== null || currentConvKey !== null);
     stop();
+    if (hadActive) {
+      currentConvKey = adapter.getConversationKey?.() ?? null;
+      conversationEpoch++;
+      hooks.onConversationChange?.();
+    }
     if (!hooks.isActive() || ctx.isInvalid) return;
+    if (adapter.getConversationKey) {
+      document.addEventListener('click', onDocumentClick, { capture: true, passive: true });
+    }
     let tries = 0;
     const checkContainer = () => {
       if (!hooks.isActive()) return stop();
-      if (container?.isConnected) return;
+      if (container?.isConnected) {
+        checkConversationChange();
+        return;
+      }
       const c = adapter.getMessageContainer();
       if (!c) {
         if (++tries >= CONTAINER_MAX_RETRIES) {
@@ -264,13 +481,21 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
       }
       tries = 0;
       // A new container means a new conversation view: pick a fresh start line.
+      const prevActive =
+        conversationEpoch > 0 &&
+        (store.size > 0 || customPool.size > 0 || startId !== null || currentConvKey !== null);
       container = c;
+      currentConvKey = adapter.getConversationKey?.() ?? null;
+      currentMode = 'latest';
+      conversationEpoch++;
       reset();
+      if (prevActive) hooks.onConversationChange?.();
       observer?.disconnect();
       schedule();
 
       observer = new MutationObserver((mutations) => {
         if (!hooks.isActive()) return;
+        if (checkConversationChange()) return;
         const relevant = mutations.some((m) => {
           if (m.type === 'attributes') return m.target instanceof HTMLImageElement;
           return [...m.addedNodes].some((n) => !isScamShieldNode(n));
@@ -284,14 +509,31 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
   };
 
   attach();
-  ctx.addEventListener(window, 'wxt:locationchange', attach);
+  ctx.addEventListener(window, 'wxt:locationchange', () => attach(true));
   ctx.onInvalidated(stop);
   return {
-    refresh: attach,
-    collected: included,
-    total: () => store.size,
+    refresh: () => attach(false),
+    collected,
+    total: () => (currentMode === 'custom' ? customPool.size : store.size),
+    mode: () => currentMode,
+    setMode,
+    conversationId,
+    syncConversation: () => {
+      if (!hooks.isActive() || !container?.isConnected) return false;
+      const changed = checkConversationChange();
+      if (changed || (currentMode === 'latest' && store.size === 0 && startId === null)) {
+        window.clearTimeout(timer);
+        timer = undefined;
+        flush();
+      }
+      return changed;
+    },
     toggle: (id) => toggle(id),
     setIncluded: (id, included) => {
+      if (currentMode === 'custom') {
+        if (customSelected.has(id) !== included) toggle(id);
+        return;
+      }
       if (store.has(id) && excluded.has(id) === included) toggle(id);
     },
     moveStartTo: (y) => moveStartTo(y),

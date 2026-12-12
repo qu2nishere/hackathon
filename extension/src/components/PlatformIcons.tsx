@@ -14,6 +14,12 @@ export const PLATFORM_LIST: PlatformMeta[] = [
   { key: 'discord', label: 'Discord', desc: 'discord.com' },
 ];
 
+const officialIcons = import.meta.glob<string>('../assets/platforms/instagram.{svg,png}', {
+  eager: true,
+  import: 'default',
+});
+const INSTAGRAM_ICON: string | undefined = Object.values(officialIcons)[0];
+
 /** Biểu tượng của 4 nền tảng trò chuyện được hỗ trợ. */
 export function PlatformIcon({ platform, size = 24 }: { platform: Platform; size?: number }) {
   const uid = useId();
@@ -68,7 +74,11 @@ export function PlatformIcon({ platform, size = 24 }: { platform: Platform; size
         </svg>
       );
     case 'instagram': {
-      // Huy hiệu chữ "IG" trên nền chuyển sắc, không vẽ lại logo của Instagram.
+      // Dùng biểu tượng chính thức nếu nhóm đã đặt file tải từ trang tài nguyên thương hiệu của Meta vào
+      // src/assets/platforms/ (instagram.svg hoặc instagram.png); chưa có file thì hiện huy hiệu chữ "IG".
+      if (INSTAGRAM_ICON) {
+        return <img src={INSTAGRAM_ICON} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
+      }
       const gradId = `instagram-grad-${uid}`;
       return (
         <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">

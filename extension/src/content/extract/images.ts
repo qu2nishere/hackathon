@@ -70,8 +70,21 @@ async function encodeViaCanvas(img: HTMLImageElement): Promise<ImagePayload | nu
   return drawAndCompress(img, img.naturalWidth, img.naturalHeight);
 }
 
+function isCrossOriginHttps(src: string): boolean {
+  if (!src.startsWith('https://') || typeof window === 'undefined') return false;
+  try {
+    return new URL(src).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 async function encodeOne(ref: ImageRef, platform: Platform): Promise<ImagePayload | null> {
-  if (ref.el) {
+  const src = ref.src || ref.el?.currentSrc || ref.el?.src || '';
+  // Skip synchronous canvas draw on cross-origin CDN images without CORS header: it always taints
+  // and blocks the main thread before falling back to FETCH_IMAGE.
+  const canReadCanvas = Boolean(ref.el) && (!isCrossOriginHttps(src) || Boolean(ref.el?.crossOrigin));
+  if (ref.el && canReadCanvas) {
     try {
       const viaCanvas = await encodeViaCanvas(ref.el);
       if (viaCanvas) return viaCanvas;
@@ -80,7 +93,6 @@ async function encodeOne(ref: ImageRef, platform: Platform): Promise<ImagePayloa
     }
   }
 
-  const src = ref.src || ref.el?.currentSrc || ref.el?.src;
   if (!src) return null;
 
   if (src.startsWith('blob:') || src.startsWith('data:image/')) {
@@ -109,10 +121,6 @@ async function encodeOne(ref: ImageRef, platform: Platform): Promise<ImagePayloa
 }
 
 export async function encodeImages(refs: ImageRef[], platform: Platform): Promise<ImagePayload[]> {
-  const out: ImagePayload[] = [];
-  for (const r of refs.slice(0, MAX_IMAGES)) {
-    const p = await encodeOne(r, platform);
-    if (p) out.push(p);
-  }
-  return out;
+  const results = await Promise.all(refs.slice(0, MAX_IMAGES).map((r) => encodeOne(r, platform)));
+  return results.filter((p): p is ImagePayload => p !== null);
 }

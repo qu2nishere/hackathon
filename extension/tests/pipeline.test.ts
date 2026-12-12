@@ -38,3 +38,24 @@ it('merges collected messages from the green line down, in order, and drops own 
   expect(data?.payload.text).toBe('tin 1\ntin 3');
   expect(data?.count).toBe(2);
 });
+
+it('keeps at most five incoming messages and the last 500 code points including separators', async () => {
+  const settings = { ...DEFAULT_SETTINGS, consentGiven: true, enabled: true };
+  const msgs = Array.from({ length: 12 }, (_, i) => ({
+    platform: 'zalo' as const, id: String(i), text: String(i), isIncoming: true,
+    images: [], links: [], element: document.createElement('div'),
+  }));
+  const short = await prepareCollected(msgs, settings);
+  expect(short?.count).toBe(5);
+  expect(short?.payload.text).toBe('7\n8\n9\n10\n11');
+  expect(short?.textTruncated).toBe(false);
+  msgs[10]!.text = '🙂'.repeat(497);
+  const exact = await prepareCollected(msgs.slice(-2), settings);
+  expect(exact?.payload.text).toBe('🙂'.repeat(497) + '\n11');
+  expect(exact?.textTruncated).toBe(false);
+  msgs[10]!.text = '🙂'.repeat(500);
+  const long = await prepareCollected(msgs, settings);
+  expect(long?.payload.text).toBe('🙂'.repeat(497) + '\n11');
+  expect(long?.textTruncated).toBe(true);
+  expect(Array.from(long!.payload.text)).toHaveLength(500);
+});

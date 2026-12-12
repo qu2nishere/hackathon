@@ -1,11 +1,17 @@
-import { MAX_IMAGES } from '@/lib/constants';
+import { INITIAL_SCAN_LIMIT, MAX_IMAGES } from '@/lib/constants';
 import { RESET_HOST_CSS, SCAN_LINE_HOST_CLASS } from './scanStartLine';
 
-const SIZE_PX = 22;
-// The badge overlaps the bubble's bottom-right corner: this much of it sticks out to the right / below.
-// Messenger's hover buttons (react, reply, share) sit at the vertical middle, so the corner stays clear of them.
-const OUT_X_PX = 8;
-const OUT_Y_PX = 4;
+/** Why a message cannot be ticked: image limit, message limit (custom mode) or outside the 10 messages under the
+ * green line ('window', latest mode). */
+export type MarkLimit = false | 'images' | 'messages' | 'window';
+
+const SIZE_PX = 20;
+// White halo (2px) + subtle shadow clearance so neither overflow:hidden nor the next message row slices the circle.
+const HALO_PX = 3;
+// Slight horizontal overhang past the bubble corner while keeping clear of Messenger's hover toolbar.
+const OUT_X_PX = 10;
+// Text without a bubble (Discord): the circle sits after the last word, never on it.
+const TEXT_GAP_PX = 6;
 
 const CSS = `
 :host { all: initial; }
@@ -18,19 +24,22 @@ const CSS = `
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  border: 2px solid #16a34a;
-  background: #ffffff;
+  border: 1.75px solid #94a3b8;
+  background: rgba(255, 255, 255, 0.94);
   color: transparent;
   cursor: pointer;
   box-sizing: border-box;
-  box-shadow: 0 0 0 2px #ffffff, 0 1px 5px rgba(20, 51, 33, 0.28);
-  transition: background 120ms ease, transform 120ms ease;
+  box-shadow: 0 0 0 2px #ffffff, 0 1px 4px rgba(18, 41, 29, 0.2);
+  transition: background-color 80ms ease, border-color 80ms ease, transform 80ms ease;
 }
-.mark:hover { transform: scale(1.08); }
-.mark:focus-visible { outline: 2px solid #86efac; outline-offset: 2px; }
-.mark[aria-checked="true"] { background: #16a34a; color: #ffffff; }
-.mark[data-limited] { border-style: dashed; border-color: #94a3b8; cursor: not-allowed; }
-.mark svg { width: 13px; height: 13px; }
+.mark:hover:not([data-limited]) { border-color: #64748b; transform: scale(1.06); }
+.mark:active:not([data-limited]) { transform: scale(0.92); }
+.mark:focus { outline: none; }
+.mark:focus-visible { outline: 2px solid #15803d; outline-offset: 2px; }
+.mark[aria-checked="true"] { border-color: #16a34a; background: #16a34a; color: #ffffff; }
+.mark[aria-checked="true"]:hover:not([data-limited]) { border-color: #15803d; background: #15803d; }
+.mark[data-limited] { border-style: dashed; border-color: #cbd5e1; background: rgba(248, 250, 252, 0.94); cursor: not-allowed; }
+.mark svg { width: 12px; height: 12px; }
 `;
 
 function tickIcon(): SVGSVGElement {
@@ -57,6 +66,13 @@ interface Mark {
   prevPosition: string | null;
 }
 
+/** Box of the last line of a text range (a wrapped message ends on its last line, not the widest one). */
+function lastLineBox(range: Range): DOMRect | null {
+  if (typeof range.getClientRects !== 'function') return null;
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  return rects.length ? rects.reduce((a, b) => (b.bottom > a.bottom || (b.bottom === a.bottom && b.right > a.right) ? b : a)) : null;
+}
+
 function hasBackground(el: Element): boolean {
   const cs = getComputedStyle(el);
   if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
@@ -70,14 +86,19 @@ function hasBackground(el: Element): boolean {
  * Bottom-right corner of the last (bottom-most) bubble inside `msgEl`, relative to `row`: the coloured bubble
  * around each piece of text, and each large image. Hover toolbars (icons, no text) and hidden text are ignored.
  */
-function bubbleCorner(msgEl: HTMLElement, row: HTMLElement): { right: number; bottom: number } | null {
+function bubbleCorner(
+  msgEl: HTMLElement,
+  row: HTMLElement,
+): { right: number; bottom: number; mid: number; bare: boolean; rowWidth: number; rowHeight: number } | null {
   const rowBox = row.getBoundingClientRect();
   const rowWidth = rowBox.width || Number.POSITIVE_INFINITY;
-  let corner: { right: number; bottom: number } | null = null;
-  const take = (r: DOMRect) => {
+  let corner: { right: number; bottom: number; mid: number; bare: boolean } | null = null;
+  // `bare`: plain text with no bubble around it, so there is no corner to overhang.
+  const take = (r: DOMRect, bare = false) => {
     if (r.width < 4 || r.height < 4) return;
     const bottom = r.bottom - rowBox.top;
-    if (!corner || bottom > corner.bottom) corner = { right: r.right - rowBox.left, bottom };
+    const mid = (r.top + r.bottom) / 2 - rowBox.top;
+    if (!corner || bottom > corner.bottom) corner = { right: r.right - rowBox.left, bottom, mid, bare };
   };
   const walker = document.createTreeWalker(msgEl, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -95,7 +116,7 @@ function bubbleCorner(msgEl: HTMLElement, row: HTMLElement): { right: number; bo
         break;
       }
     }
-    take(bubble ? bubble.getBoundingClientRect() : textBox);
+    take(bubble ? bubble.getBoundingClientRect() : lastLineBox(range) ?? textBox, !bubble);
   }
   // Images: the message element itself may be the <img> (photos outside role="row"), or a background image.
   const media = [
@@ -106,7 +127,26 @@ function bubbleCorner(msgEl: HTMLElement, row: HTMLElement): { right: number; bo
     const r = el.getBoundingClientRect();
     if (r.width >= 80 && r.height >= 80) take(r);
   }
-  return corner;
+  const found = corner as { right: number; bottom: number; mid: number; bare: boolean } | null;
+  return found ? { ...found, rowWidth: rowBox.width, rowHeight: rowBox.height } : null;
+}
+
+function applyState(button: HTMLButtonElement, checked: boolean, limit: MarkLimit) {
+  const limited = Boolean(limit);
+  button.setAttribute('aria-checked', String(checked && !limited));
+  button.toggleAttribute('data-limited', limited);
+  button.setAttribute('aria-disabled', String(limited));
+  const label = limit === 'window'
+    ? `Chỉ ${INITIAL_SCAN_LIMIT} tin ngay dưới vạch xanh được kiểm tra. Kéo vạch xanh xuống gần tin này để chọn nó.`
+    : limit === 'messages'
+    ? `Đã chọn đủ ${INITIAL_SCAN_LIMIT} tin nhắn. Hãy bỏ chọn một tin khác rồi bấm vào đây.`
+    : limit === 'images'
+      ? `Đã chọn đủ ${MAX_IMAGES} ảnh. Hãy bỏ chọn một ảnh khác rồi bấm vào đây để chọn ảnh này.`
+      : checked
+        ? 'Đã chọn tin này để kiểm tra. Bấm để bỏ chọn.'
+        : 'Chưa chọn tin này. Bấm để chọn kiểm tra.';
+  button.title = label;
+  button.setAttribute('aria-label', label);
 }
 
 /**
@@ -119,8 +159,8 @@ export class MessageMarks {
   constructor(private readonly onToggle: (id: string) => void) {}
 
   /** Add or update the mark for a row; `msgEl` is the message element whose bubble the circle sits next to. */
-  /** `limited`: left out because the image limit is reached (only the images nearest the line are sent). */
-  ensure(row: HTMLElement, id: string, checked: boolean, msgEl: HTMLElement = row, limited = false) {
+  /** `limit`: left out because the message or image limit is reached. */
+  ensure(row: HTMLElement, id: string, checked: boolean, msgEl: HTMLElement = row, limit: MarkLimit = false) {
     let mark = this.byRow.get(row);
     if (mark && !mark.host.isConnected) {
       this.remove(row);
@@ -130,8 +170,16 @@ export class MessageMarks {
     mark.id = id;
     const corner = bubbleCorner(msgEl, row);
     if (corner) {
-      mark.host.style.left = `${Math.round(corner.right + OUT_X_PX - SIZE_PX)}px`;
-      mark.host.style.top = `${Math.round(corner.bottom + OUT_Y_PX - SIZE_PX)}px`;
+      const rawLeft = corner.bare ? corner.right + TEXT_GAP_PX : corner.right + OUT_X_PX - SIZE_PX;
+      const maxLeft = corner.rowWidth > 0 ? Math.max(0, corner.rowWidth - SIZE_PX - HALO_PX) : Number.POSITIVE_INFINITY;
+      const left = Math.max(0, Math.min(rawLeft, maxLeft));
+      // Keep the circle + white halo strictly inside the row's vertical bounds so adjacent rows never slice its bottom.
+      // Plain text: level with its last line, so the circle neither covers the name above nor the next row.
+      const rawTop = corner.bare ? corner.mid - SIZE_PX / 2 : corner.bottom - SIZE_PX - HALO_PX;
+      const maxTop = corner.rowHeight > 0 ? Math.max(0, corner.rowHeight - SIZE_PX - HALO_PX) : Number.POSITIVE_INFINITY;
+      const top = Math.max(0, Math.min(rawTop, maxTop));
+      mark.host.style.left = `${Math.round(left)}px`;
+      mark.host.style.top = `${Math.round(top)}px`;
       mark.host.style.right = '';
       mark.host.style.bottom = '';
     } else {
@@ -141,14 +189,14 @@ export class MessageMarks {
       mark.host.style.top = `calc(50% - ${SIZE_PX / 2}px)`;
       mark.host.style.bottom = '';
     }
-    mark.button.setAttribute('aria-checked', String(checked && !limited));
-    mark.button.toggleAttribute('data-limited', limited);
-    mark.button.setAttribute('aria-disabled', String(limited));
-    const label = limited
-      ? `Đã chọn đủ ${MAX_IMAGES} ảnh. Bỏ chọn một ảnh khác rồi bấm vào đây để gửi ảnh này.`
-      : checked ? 'Đang gửi tin này lên kiểm tra. Bấm để bỏ.' : 'Không gửi tin này. Bấm để chọn lại.';
-    mark.button.title = label;
-    mark.button.setAttribute('aria-label', label);
+    applyState(mark.button, checked, limit);
+  }
+
+  /** Fast synchronous state refresh (checked / limited) without re-measuring DOM geometry. */
+  syncStates(isChecked: (id: string) => boolean, getLimit: (id: string) => MarkLimit) {
+    for (const mark of this.byRow.values()) {
+      applyState(mark.button, isChecked(mark.id), getLimit(mark.id));
+    }
   }
 
   /** Remove marks of rows not in `keep` (rows above the line, re-rendered rows, own messages). */
@@ -189,12 +237,17 @@ export class MessageMarks {
     button.style.pointerEvents = 'auto';
     button.append(tickIcon());
     const mark: Mark = { host, button, id, row, prevPosition };
-    const stop = (e: Event) => e.stopPropagation();
-    button.addEventListener('mousedown', stop);
-    button.addEventListener('pointerdown', stop);
+    // Prevent mouse focus on pointer press so clicking never leaves a sticky focus ring,
+    // while keyboard Tab navigation still receives :focus-visible styling.
+    button.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
     button.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (e.detail > 0) button.blur();
       this.onToggle(mark.id);
     });
     root.append(style, button);

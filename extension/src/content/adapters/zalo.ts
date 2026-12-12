@@ -25,6 +25,11 @@ const SELECTORS = {
   sent: '[data-id*="SentMsg"], [data-id*="MyMsg"]',
   outgoingAncestor: '.chat-item.me, .me, [class*="--me"]',
   idAttr: 'data-qid',
+  header: '#header, header, [id*="header" i]',
+  headerTitle: '.header-title, [class*="header-title"], [data-id*="Title"], h1, h2',
+  headerAvatar: 'img[data-ava-uid], img[src]',
+  composerInput: '#richInput, [id*="richInput"], [placeholder*="tin nhắn tới"], [data-placeholder*="tin nhắn tới"]',
+  selectedConv: '#conversationListId .selected, [id*="conversationList"] [class*="selected"]',
 };
 
 function messageText(el: HTMLElement): string {
@@ -49,11 +54,33 @@ function messageId(el: HTMLElement): string | null {
   ) || null;
 }
 
+function conversationKey(): string | null {
+  const header = document.querySelector(SELECTORS.header);
+  const title = (
+    header?.querySelector(SELECTORS.headerTitle)?.textContent
+    ?? document.querySelector('.header-title, [class*="header-title"]')?.textContent
+    ?? ''
+  ).trim();
+  const avaEl = header?.querySelector<HTMLImageElement>(SELECTORS.headerAvatar);
+  const ava = avaEl?.getAttribute('data-ava-uid') ?? avaEl?.getAttribute('src') ?? '';
+  if (title || ava) return `hdr:${title}|${ava}`;
+
+  const input = document.querySelector<HTMLElement>(SELECTORS.composerInput);
+  const placeholder = (input?.getAttribute('placeholder') ?? input?.getAttribute('data-placeholder') ?? '').trim();
+  if (placeholder) return `ph:${placeholder}`;
+
+  const selected = document.querySelector(SELECTORS.selectedConv)?.textContent?.trim();
+  if (selected) return `sel:${selected.slice(0, 80)}`;
+
+  return null;
+}
+
 export const zaloAdapter: PlatformAdapter = {
   platform: 'zalo',
   matches: (loc) => loc.hostname === 'chat.zalo.me',
   getMessageContainer: () => document.querySelector<HTMLElement>(SELECTORS.container),
   findMessageElements: (root) => collect(root, SELECTORS.message),
+  getConversationKey: conversationKey,
   parse(el) {
     const images = collectImages(el, SELECTORS.image, SELECTORS.noise.join(','));
     return buildMessage('zalo', el, messageId(el), messageText(el), isIncoming(el), images);
