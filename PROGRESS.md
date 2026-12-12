@@ -23,7 +23,7 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - [ ] A + B — **triển khai code theo ADR 004** (code mẫu đã kiểm thử nằm trong `document/codebase.md` mục 4–5):
       A: BE-13 chuẩn hoá chống lách, BE-14 trích link từ văn bản, BE-15 cache + rate limit 300/phút
       B: EXT-06 bỏ `content/prefilter/`, chỉ lấy href, hàng đợi 3 request, Shadow DOM `closed`, kiểm tra serverUrl
-- [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
+- [x] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
 
 ## Blockers
