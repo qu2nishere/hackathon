@@ -132,7 +132,8 @@ Trọng số CRAFT của EasyOCR được tải từ GitHub lần chạy đầu 
 > - Dòng dài hơn 512 px (ở chiều cao 32 px) được cắt đôi tại khoảng trắng, thay vì bị bóp nhỏ.
 > - Đọc theo lô và chỉ tính ký tự mới ở mỗi bước. PyTorch dùng tối đa 4 luồng (16 luồng chậm hơn khoảng 5 lần).
 > - Mỗi lúc chỉ đọc một ảnh. Gần hết giờ thì trả phần chữ đã đọc được, không bỏ hết.
-> - `clean_ocr_text` sửa `https:ll` thành `https://`, và không chèn dấu chấm khi dòng sau bắt đầu bằng chữ thường.
+> - `clean_ocr_text` sửa `https:ll` thành `https://`, và nối mọi dòng thành **một đoạn liền, cách nhau bằng khoảng trắng** (không chèn dấu chấm như mục 6.2).
+> - `OCR_CANVAS_SIZE` mặc định là **720** thay vì 960, ưu tiên tốc độ.
 
 > Các đoạn code dưới đây đã chạy kiểm thử trong môi trường ảo (mục 12.1), **trừ phần nạp trọng số VietOCR thật** vì môi trường đó không truy cập được `vocr.vn`. Phần VietOCR được thay bằng bộ nhận dạng giả trong test; CRAFT chạy thật.
 
@@ -473,7 +474,7 @@ Giữ nguyên `ImageAnalysis` trong `schemas.py`, **không đổi hợp đồng 
 | `OCR_MIN_CONFIDENCE` | `0.5` | **Mới.** Bỏ vùng chữ có độ tin cậy thấp hơn ngưỡng |
 | `OCR_TIMEOUT_S` | `8` | **Mới.** Thời gian tối đa cho một ảnh. Quá giờ trả `""` |
 | `OCR_MODEL_DIR` | `./models/vietocr` | **Mới.** Thư mục chứa `config.yml` và `weights.pth` của VietOCR |
-| `OCR_CANVAS_SIZE` | `960` | **Mới.** Kích thước khung xử lý của CRAFT. Nhỏ hơn thì nhanh hơn nhưng dễ sót chữ nhỏ |
+| `OCR_CANVAS_SIZE` | `720` | **Mới.** Kích thước khung xử lý của CRAFT. Nhỏ hơn thì nhanh hơn nhưng dễ sót chữ nhỏ |
 
 Thêm 4 biến mới vào `config.py` (`ocr_min_confidence: float = 0.5`, `ocr_timeout_s: float = 8.0`, `ocr_model_dir: str = "./models/vietocr"`, `ocr_canvas_size: int = 960`) và `.env.example`.
 
@@ -500,7 +501,7 @@ Thêm 4 biến mới vào `config.py` (`ocr_min_confidence: float = 0.5`, `ocr_t
 | Bản 2.1, 720, 2 luồng | 92,1% | 90,9% | 4,4 s | 8,2 s |
 
 - RAM đỉnh của riêng OCR: khoảng 1,5 GB (960), 1,2 GB (720), 2,2 GB (1280).
-- **Chưa đạt chỉ tiêu p95 ≤ 5 giây** với ảnh nhiều chữ. Gói deploy 2 vCPU nên đặt `OCR_CANVAS_SIZE=720`.
+- **Chưa đạt chỉ tiêu p95 ≤ 5 giây** với ảnh nhiều chữ. Mặc định dùng 720 để ưu tiên tốc độ; cần đọc kỹ hơn thì tăng lên 960.
 - Các thông số được chọn trên chính 33 ảnh này, nên độ chính xác trên ảnh mới có thể thấp hơn.
 - PaddleOCR 3.8 (PP-OCRv6) chưa so được: oneDNN báo lỗi trên máy đo, tắt đi thì quá chậm để chạy hết bộ ảnh.
 
@@ -760,6 +761,6 @@ EOF
 ## 15. Nhật ký thay đổi
 | Ngày | Phiên bản | Nội dung |
 |---|---|---|
-| 12/12/2026 | 2.1 | Cài đặt vào server, đo trên 33 ảnh thật, chọn `vgg_transformer` + 960. Các thay đổi so với thiết kế: đầu mục 6 |
+| 12/12/2026 | 2.1 | Cài đặt vào server, đo trên 33 ảnh thật, chọn `vgg_transformer` + 720. Các thay đổi so với thiết kế: đầu mục 6 |
 | 12/12/2026 | 2.0 | Chuyển engine từ PaddleOCR sang **CRAFT (EasyOCR) + VietOCR**. Thêm cách tải trước trọng số, số đo hiệu năng CRAFT, 4 biến cấu hình mới, test engine. Nới chỉ tiêu thời gian lên 5 giây/ảnh |
 | 12/12/2026 | 1.0 | Bản đầu, dùng PaddleOCR |

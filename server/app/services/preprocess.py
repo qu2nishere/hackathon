@@ -151,11 +151,10 @@ def _fix_number(token: str) -> str:
 
 
 def clean_ocr_text(lines: list[str]) -> str:
-    """Join OCR lines into one text for the rules and the model.
+    """Join all OCR lines of an image into one continuous text for the rules and the model.
 
     Drops empty and repeated lines, fixes digits (5OOK -> 500K) and link schemes (https:ll -> https://).
-    Lines are joined with ". " except when the next one starts in lowercase (a wrapped sentence, usual in
-    chat bubbles) or when a link continues on the next line."""
+    Lines are joined with a space, except when a link continues on the next line."""
     seen: set[str] = set()
     text = ""
     for raw in lines:
@@ -165,10 +164,5 @@ def clean_ocr_text(lines: list[str]) -> str:
         seen.add(line.lower())
         line = _OCR_SCHEME_RE.sub(r"\1://", line)
         line = _NUMLIKE_RE.sub(lambda m: _fix_number(m.group(1)), line)
-        if text.endswith("://"):
-            text += line
-        elif text:
-            text += (" " if line[0].islower() or text[-1] in ".!?:;," else ". ") + line
-        else:
-            text = line
-    return text if not text or text[-1] in ".!?:;," else text + "."
+        text += line if not text or text.endswith("://") else " " + line
+    return text

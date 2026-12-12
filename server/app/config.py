@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     ocr_min_confidence: float = 0.5
     ocr_timeout_s: float = 8.0
     ocr_model_dir: str = "./models/vietocr"
-    ocr_canvas_size: int = 960
+    ocr_canvas_size: int = 720
     gsb_api_key: str = ""
     whois_enabled: bool = True
     network_checks: bool = True

@@ -61,7 +61,7 @@ def test_low_confidence_boxes_are_dropped():
 
 def test_read_returns_cleaned_text():
     e = engine_with([("TUYEN CTV", 0.95), ("Thu nhap", 0.9), ("5OOK/ngay", 0.8), ("Dat coc 2OOK", 0.9)])
-    assert asyncio.run(e.read(IMG)) == "TUYEN CTV. Thu nhap 500K/ngay. Dat coc 200K."
+    assert asyncio.run(e.read(IMG)) == "TUYEN CTV Thu nhap 500K/ngay Dat coc 200K"
 
 
 def test_error_returns_empty_string():
