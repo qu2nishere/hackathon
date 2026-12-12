@@ -55,3 +55,14 @@ training/outputs/
 # Local personal folder
 qkhoa/
 
+
+# AI-image detector: dataset images, shards, CLIP checkpoints (training/data/raw/ already covers the defaults)
+training/data/**/*.jpg
+training/data/**/*.jpeg
+training/data/**/*.png
+training/data/**/*.webp
+training/data/**/*.parquet
+*.pt
+training/data/gpt/
+training/data/gemini/
+training/data/real/
