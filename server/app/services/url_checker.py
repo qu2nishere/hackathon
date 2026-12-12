@@ -40,6 +40,10 @@ BAIT_RE = re.compile(
 LEET = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s"})
 _LOOKALIKE = str.maketrans({**CONFUSABLES, "һ": "h", "ɡ": "g", "ı": "i", "ո": "n", "ԍ": "g"})
 DOMAIN_LIST = "ten_mien_tin_nhiem.csv"
+# Free page builders missing from the private part of the public suffix list
+SITE_BUILDERS = frozenset({"weebly.com", "wordpress.com", "wixsite.com", "linktr.ee", "telegra.ph",
+                           "notion.site", "jotform.com", "typeform.com"})
+MAP_HOSTS = frozenset({"maps.app.goo.gl"})  # short link, but it only opens Google Maps
 
 _extract = tldextract.TLDExtract(suffix_list_urls=())  # dùng danh sách hậu tố đóng gói sẵn, không gọi mạng
 
@@ -178,6 +182,23 @@ class UrlChecker:
         if host.count(".") >= 4 or any(w in url.lower() for w in PHISH_WORDS):
             flags["MANY_SUBDOMAINS"] = SCORES["MANY_SUBDOMAINS"]
         return flags, domain
+
+    def is_known_safe(self, url: str) -> bool:
+        """The site is in the domain list and the static scan found nothing. Short links are excluded
+        because the target is hidden, free hosting because anyone can build a fake page there."""
+        result = self.scan([url])[0]
+        if result.risk_level != "safe":
+            return False
+        if "WHITELISTED" in result.flags:
+            return True
+        host = (urlsplit(result.url).hostname or "").lower()
+        if host in MAP_HOSTS:
+            return True
+        if result.domain in self.shorteners or result.domain in SITE_BUILDERS or host == "sites.google.com":
+            return False
+        if _extract(host, include_psl_private_domains=True).is_private:  # x.vercel.app, x.github.io
+            return False
+        return result.domain in self.domains.open_platforms or result.domain in self.domains.popular
 
     def _brand_flag(self, host: str, popular: bool, bad_tld: bool) -> str | None:
         """HOMOGRAPH / TYPOSQUAT: clear impersonation. BRAND_HINT: brand name without other evidence."""

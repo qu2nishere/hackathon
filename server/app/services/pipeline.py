@@ -30,10 +30,17 @@ def _has_unofficial_link(links: list[str], res: Resources) -> bool:
     return any("WHITELISTED" not in u.flags for u in res.url_checker.scan(links))
 
 
+def _has_unknown_link(links: list[str], res: Resources) -> bool:
+    return any(not res.url_checker.is_known_safe(u) for u in links)
+
+
 def _model_text(text: str, res: Resources) -> str:
-    """Text for the model without official links: the link filter already cleared them, and the
-    `urltoken` they would become raises the scam score. Other links stay, they are a useful signal."""
-    return remove_links(text, lambda url: "WHITELISTED" in res.url_checker.scan([url])[0].flags)
+    """Text for the model without well-known links: the link filter already cleared them, and the
+    `urltoken` they would become raises the scam score. Unknown links stay, they are a useful signal.
+    Empty when the message is nothing but links: there is no wording to judge, the link checks decide."""
+    if not any(ch.isalnum() for ch in remove_links(text, lambda _: True)):
+        return ""
+    return remove_links(text, res.url_checker.is_known_safe)
 
 
 async def _analyze_image(
@@ -51,7 +58,8 @@ async def _analyze_image(
     if not blocked and clf.ready and len(model_text) >= MIN_OCR_TEXT:
         prob = (await run_in_threadpool(clf.predict, model_text)).scam_probability
     if ocr_text:
-        hits = evaluate_rules(ocr_text, has_links=_has_unofficial_link(ocr_links, res))
+        hits = evaluate_rules(ocr_text, has_links=_has_unofficial_link(ocr_links, res),
+                              has_unknown_link=_has_unknown_link(ocr_links, res))
     if qr_urls:
         hits.append(RuleHit("IMAGE_QR_LINK", "Ảnh chứa mã QR dẫn tới một đường link", 0.1))
     if any(is_bank_transfer_qr(p) for p in qr_payloads):
@@ -75,7 +83,7 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
 
     async def text_task():
         model_text = _model_text(text, res)
-        if not model_ready or not model_text:  # nothing left when the message is only an official link
+        if not model_ready or not model_text:  # nothing left when the message is only links
             return None
         return await run_in_threadpool(clf.predict, model_text)
 
@@ -92,7 +100,9 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
             *(_analyze_image(i, img, res, clf) for i, img in enumerate(images)),
         )
 
-    rule_hits = evaluate_rules(text, has_links=_has_unofficial_link(links, res)) if text else []
+    rule_hits = evaluate_rules(
+        text, has_links=_has_unofficial_link(links, res), has_unknown_link=_has_unknown_link(links, res),
+    ) if text else []
     image_analyses: list[ImageAnalysis] = []
     qr_urls: list[str] = []
     for analysis, hits, urls in image_results:

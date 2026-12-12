@@ -15,7 +15,15 @@ Tin nhắn / chữ OCR / mã QR ─► trích link
         └─ TIN CẬY (đúng tên miền chính thức) ──────► model + luật, link không cộng điểm
 ```
 
-**Link chính thức được cắt khỏi tin trước khi vào model.** Nếu để lại, link sẽ thành `urltoken` và tự nó đẩy điểm lừa đảo lên. Link lạ và link ở trang ai cũng đăng được (`zalo.me`, `t.me`…) vẫn giữ, vì đó là tín hiệu có ích. Luật (`rules.py`) vẫn chạy trên tin gốc. Tin chỉ có mỗi link chính thức thì không cần chạy model, `text_analysis = null`.
+**Link của trang đã biết được cắt khỏi tin trước khi vào model.** Nếu để lại, link sẽ thành `urltoken` và tự nó đẩy điểm lừa đảo lên.
+
+| Link | Ví dụ | Đưa vào model |
+|---|---|---|
+| Chính thức hoặc phổ biến, quét tĩnh không thấy gì lạ | `shopee.vn`, `foody.vn`, `youtube.com` | Cắt |
+| Link rút gọn, trang dựng web miễn phí | `bit.ly`, `abc.weebly.com`, `abc.vercel.app` | Giữ |
+| Không có trong danh sách | `tiemhoa-quan3.com` | Giữ |
+
+Cắt không có nghĩa là trang đó an toàn tuyệt đối: link vẫn được quét và cộng điểm như bình thường, luật (`rules.py`) vẫn chạy trên tin gốc. Tin chỉ có link, không có chữ, thì không chạy model (`text_analysis = null`), phần quét link quyết định. Luật `RULE_LOGIN_BAIT` bắt kiểu "đăng nhập để bình chọn / nhận quà" kèm link không thuộc nhóm bị cắt.
 
 **Tin có link tin cậy vẫn phải qua model.** Kẻ lừa đảo hay gửi kèm link thật, ví dụ "Chuyển phí vào STK…, xem tại vietcombank.com.vn".
 

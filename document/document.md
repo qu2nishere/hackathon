@@ -573,7 +573,7 @@ Ràng buộc:
 | `other_scam` | Lừa đảo khác |
 
 **Mã `reasons.code` chuẩn:**
-`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
+`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `RULE_LOGIN_BAIT`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
 
 ### 7.2. `POST /v1/analyze/url` (P1, tiện cho test)
 Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis, …] }`.
@@ -636,7 +636,7 @@ input
                  ▼
             fusion ─► risk_score, risk_level, category, reasons, advice
 ```
-- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Tin có link khác, kể cả link chính thức, vẫn đi qua model; riêng link chính thức (`WHITELISTED`) được cắt khỏi văn bản trước khi đưa vào model.
+- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Tin có link khác, kể cả link chính thức, vẫn đi qua model; riêng link của trang chính thức hoặc phổ biến mà quét tĩnh không thấy gì lạ được cắt khỏi văn bản trước khi đưa vào model (trừ link rút gọn và trang dựng web miễn phí). Tin chỉ có link, không có chữ, thì không chạy model.
 - **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
 - Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.
@@ -678,6 +678,7 @@ Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống 
 - `RULE_OTP_REQUEST`: có (`otp` | `mã xác nhận` | `mã xác thực`) VÀ (`gửi` | `cung cấp` | `đọc`) → +0.35.
 - `RULE_FEE_REQUEST`: (`phí` | `cọc` | `nạp`) VÀ (`nhận` | `rút` | `kích hoạt` | `quà`) → +0.25.
 - `RULE_IMPERSONATION`: nhắc tên ngân hàng/cơ quan + (link không thuộc tên miền chính thức HOẶC yêu cầu tiền) → +0.25.
+- `RULE_LOGIN_BAIT`: `đăng nhập` + (`bình chọn` | `nhận quà` | `trúng thưởng`…) + link không thuộc trang chính thức/phổ biến → +0.85.
 - `RULE_BORROW`: mẫu mượn tiền + số tiền + (`gấp` | `tối trả` | `mai trả`) → +0.2.
 
 ### 8.7. URL checker (`url_checker.py`)

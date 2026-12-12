@@ -119,16 +119,35 @@ def test_bank_name_with_its_own_link_is_not_impersonation(client):
     ("Xem lãi suất ở https://vietcombank.com.vn/lai-suat nhé", "Xem lãi suất ở  nhé"),
     ("Đọc ở bocongan.gov.vn.", "Đọc ở ."),
     ("Quán này https://quanan.com ngon", "Quán này https://quanan.com ngon"),  # unknown site
-    ("Vào nhóm zalo.me/g/abc nhé", "Vào nhóm zalo.me/g/abc nhé"),  # anyone can open a group
+    ("Vào nhóm zalo.me/g/abc nhé", "Vào nhóm  nhé"),
+    ("Quán này https://www.foody.vn/abc ngon", "Quán này  ngon"),  # popular site
+    ("Quán ở https://maps.app.goo.gl/abc nha", "Quán ở  nha"),
+    ("Xem https://bit.ly/abc nha", "Xem https://bit.ly/abc nha"),  # hidden target
+    ("Xem https://abc.weebly.com nha", "Xem https://abc.weebly.com nha"),  # free hosting
+    ("Xem https://abc.vercel.app nha", "Xem https://abc.vercel.app nha"),
+    ("Xem https://sites.google.com/view/abc nha", "Xem https://sites.google.com/view/abc nha"),
+    ("Tải https://drive.google.com/a.apk nha", "Tải https://drive.google.com/a.apk nha"),
     ("Gửi mail cho a@vietcombank.com.vn", "Gửi mail cho a@vietcombank.com.vn"),
 ])
-def test_only_official_links_are_cut_before_the_model(client, model_calls, text, expected):
+def test_only_well_known_links_are_cut_before_the_model(client, model_calls, text, expected):
     analyze(client, text=text)
     assert model_calls == [expected]
 
 
-def test_message_with_only_an_official_link_is_safe(client, model_calls):
-    body = analyze(client, text="https://vietcombank.com.vn")
+def test_login_bait_needs_an_unknown_link(client):
+    text = "Bình chọn giúp bé nhà mình, đăng nhập facebook là được {}"
+
+    def codes(link: str) -> set[str]:
+        return {r["code"] for r in analyze(client, text=text.format(link))["reasons"]}
+
+    assert analyze(client, text=text.format("https://abc.weebly.com"))["risk_level"] != "safe"
+    assert "RULE_LOGIN_BAIT" in codes("https://abc.weebly.com")
+    assert "RULE_LOGIN_BAIT" not in codes("https://www.facebook.com/abc")
+
+
+@pytest.mark.parametrize("link", ["https://vietcombank.com.vn", "https://tiemhoa-quan3.com"])
+def test_message_with_only_a_link_skips_the_model(client, model_calls, link):
+    body = analyze(client, text=link)
     assert model_calls == [] and body["risk_level"] == "safe" and body["text_analysis"] is None
 
 
