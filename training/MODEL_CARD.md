@@ -47,7 +47,7 @@
 | PhoBERT | — | — | — | — | — | — | Không làm (ưu tiên viSoBERT) |
 | `visobert_v4` (FP32) | 0.9388 | **0.9388** | 0.9388 (±6,7%) | 0.9964 | **2** (0,97%) | **0.9167** | `chat_co_link` FP: `0/101`, hơi overconfident |
 | `visobert_v5` (FP32) | 0.8980 | 0.8980 | 0.8980 (±8,5%) | 0.9943 | 3 (1,46%) | 0.8817 | Calibrated tốt nhờ `label_smoothing=0.1` |
-| **`Ensemble v5`** *(chính thức)* | **0.9091** | **0.9000** | **0.9184** (±7,7%) | **0.9971** | **2** (0,97%) | — | **ROC-AUC cao nhất**, kết hợp ngữ nghĩa + từ khóa |
+| **`Ensemble v5`** *(chính thức)* | **0.9091** | **0.9000** | **0.9184** (±7,7%) | **0.9971** | **2** (0,97%) | 0.8750 | **ROC-AUC cao nhất**, `0/206` HN mức đỏ |
 
 ### Trên `val.csv` (320 tin thật: 49 scam, 271 normal, 203 hard negative)
 

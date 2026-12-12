@@ -66,14 +66,33 @@ Trong \texttt{training/scripts/train\_visobert.py}, nhóm xây dựng lớp \tex
   \mathcal{L}(\theta) = -\frac{1}{|B|} \sum_{i \in B} w_{y_i} \ln \left( \frac{\exp(\ell_{i, y_i})}{\exp(\ell_{i, 0}) + \exp(\ell_{i, 1})} \right),
   \qquad w_c = \frac{N_{\text{train}}}{2 N_{\text{train}, c}}.
 \end{equation}
-Với tập \texttt{train\_v4} ($N = 2{,}962$, $N_0 = 2{,}092$, $N_1 = 870$), trọng số tương ứng là $w_0 \approx 0.708$ và $w_1 \approx 1.702$, giúp phạt nặng hơn các trường hợp bỏ sót tin lừa đảo (False Negative) mà vẫn giữ độ ổn định khi số lượng Hard Negative lớn.
+Với tập \texttt{train\_v4} ($N = 2{,}962$, $N_0 = 2{,}092$, $N_1 = 870$), trọng số tương ứng là $w_0 \approx 0.708$ và $w_1 \approx 1.702$; trên tập \texttt{train\_v5} ($N = 3{,}016$, $N_0 = 2{,}100$, $N_1 = 916$), trọng số tương ứng là $w_0 \approx 0.718$ và $w_1 \approx 1.646$, giúp phạt nặng hơn các trường hợp bỏ sót tin lừa đảo (False Negative) mà vẫn giữ độ ổn định khi số lượng Hard Negative lớn.
 
 Để tinh chỉnh ổn định trên GPU $4\text{ GB}$ VRAM (GTX 1650) cũng như GPU đám mây (Colab T4), cấu hình huấn luyện áp dụng đồng thời:
 \begin{itemize}[leftmargin=1.4em, itemsep=3pt]
-  \item \textbf{Tích lũy gradient (\texttt{gradient\_accumulation\_steps}):} Giữ \texttt{per\_device\_train\_batch\_size = 8} vừa khít $4\text{ GB}$ VRAM, kết hợp \texttt{grad\_accum = 2} hoặc $4$ để đạt kích thước lô hiệu dụng (effective batch size) bằng $16$ hoặc $32$.
+  \item \textbf{Tích lũy gradient (\texttt{gradient\_accumulation\_steps}):} Giữ \texttt{per\_device\_train\_batch\_size = 8} (kèm đệm động \texttt{dynamic padding} theo lô) vừa khít $4\text{ GB}$ VRAM, kết hợp \texttt{grad\_accum = 2} hoặc $4$ để đạt kích thước lô hiệu dụng bằng $16$ hoặc $32$.
   \item \textbf{Độ chính xác hỗn hợp (\texttt{fp16 = True}):} Giảm gần một nửa dung lượng bộ nhớ kích hoạt và tăng tốc huấn luyện trên nhân Tensor/FP16 của kiến trúc Turing/Ampere.
-  \item \textbf{Lịch tốc độ học và dừng sớm:} Tối ưu hóa AdamW với \texttt{weight\_decay = 0.01}, \texttt{lr} $= 2\times 10^{-5}$ (tinh chỉnh từ gốc) hoặc $5\times 10^{-6}$--$1\times 10^{-5}$ (khi tinh chỉnh tiếp), khởi động tuyến tính \texttt{warmup\_steps = 10}, đánh giá sau mỗi epoch và áp dụng \texttt{EarlyStoppingCallback(patience = 2)} kết hợp \texttt{load\_best\_model\_at\_end = True} theo chỉ số \texttt{eval\_f1} của lớp \texttt{scam}.
+  \item \textbf{Lịch tốc độ học và dừng sớm:} Tối ưu hóa AdamW với \texttt{weight\_decay} $\in \{0.01, 0.05\}$, \texttt{lr} $= 2\times 10^{-5}$ (bản \texttt{v4}) hoặc $1.5\times 10^{-5}$ (bản hiệu chuẩn \texttt{v5}), khởi động tuyến tính \texttt{warmup\_steps = 10}, đánh giá sau mỗi epoch và áp dụng \texttt{EarlyStoppingCallback(patience = 2)} kết hợp \texttt{load\_best\_model\_at\_end = True} theo chỉ số \texttt{eval\_f1} của lớp \texttt{scam}.
 \end{itemize}
+
+\subsection{Hiệu chuẩn xác suất chống quá tự tin và Soft-voting Ensemble (\texttt{v5})}
+
+Khi huấn luyện \texttt{visobert\_v4} đủ $5$ epochs bằng hàm Cross-Entropy chuẩn ($\varepsilon = 0$), nhóm phát hiện hiện tượng \textbf{quá tự tin (over-confidence)} kinh điển ở mạng nơ-ron sâu trên dữ liệu cỡ vừa: hàm mất mát huấn luyện tụt sát $0.0001$, đẩy hiệu logits $|\ell_1 - \ell_0|$ vượt quá $\pm 9.2$, khiến xác suất đầu ra phân cực cực đoan về $0.0001$ hoặc $0.9999$. Hệ quả thực tế là: (i) chỉ cần một vài tin Hard Negative lọt qua biên $0.50$, xác suất bị vọt ngay lên $>0.90$ làm nhảy thẳng sang cảnh báo đỏ \texttt{dangerous} thay vì vùng đệm vàng \texttt{suspicious}; và (ii) trên các mẫu lừa đảo ngoài phân bố (OOD), mô hình dễ bác bỏ cực đoan về $0.0001$.
+
+Để giải quyết tận gốc bài toán hiệu chuẩn (calibration) cho thế hệ \texttt{v5}, nhóm đánh giá hai hướng và kết hợp thành kiến trúc phát hành chính thức:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Hiệu chuẩn ngay trong huấn luyện bằng Label Smoothing ($\varepsilon = 0.1$) + chuẩn hóa mạnh:} Thay nhãn cứng $y \in \{0, 1\}$ bằng nhãn mềm $\tilde{y} = (1 - \varepsilon) y + \varepsilon / 2 \in \{0.05, 0.95\}$ trực tiếp trong \texttt{WeightedTrainer.compute\_loss()} (bắt buộc truyền thẳng vào \texttt{nn.CrossEntropyLoss(weight=..., label\_smoothing=0.1)} vì hàm \texttt{compute\_loss} tùy biến sẽ ghi đè tham số \texttt{label\_smoothing\_factor} của \texttt{Trainer}):
+  \begin{equation}
+    \mathcal{L}_{\text{LS}}(\theta) = -\frac{1}{|B|} \sum_{i \in B} w_{y_i}\Big[(1 - \tfrac{\varepsilon}{2}) \ln \hat{p}_{i, y_i} + \tfrac{\varepsilon}{2}\ln(1 - \hat{p}_{i, y_i})\Big].
+  \end{equation}
+  Về mặt giải tích (M{\"u}ller et al., NeurIPS 2019), Label Smoothing giới hạn biên hiệu logits tối ưu tại $|\ell_1 - \ell_0|^* = \ln\frac{1 - \varepsilon/2}{\varepsilon/2} = \ln 19 \approx 2.944$ và tạo sàn mất mát lý thuyết $H(0.95) \approx 0.1985$, ngăn trọng số phình to vô hạn. Kết hợp tăng \texttt{dropout = 0.2}, \texttt{weight\_decay = 0.05}, \texttt{lr} $= 1.5\times 10^{-5}$ và giới hạn $3$ epochs (checkpoint tốt nhất ở Epoch 2), dải xác suất của \texttt{visobert\_v5} trên tập \texttt{test.csv} được nén êm về khoảng $[0.036, 0.994]$ thay vì $[0.0001, 0.9999]$.
+  \item \textbf{Kiểm chứng đối chứng bằng Temperature Scaling hậu kỳ (Guo et al., ICML 2017):} Nhóm cũng thử nghiệm chia logits của \texttt{visobert\_v4} cho tham số nhiệt độ $T = 3.0$, tức $\hat{p}_T = \operatorname{softmax}(\boldsymbol{\ell} / T)$, cho thấy làm dịu phân cực rõ rệt nhưng không sửa được các mẫu đã bị đẩy sang sai dấu logit; do đó \texttt{v5} dùng Label Smoothing ngay lúc học là giải pháp căn cơ hơn.
+  \item \textbf{Hợp nhất Soft-voting Ensemble (\texttt{MODEL\_BACKEND = ensemble}):} Kết hợp tuyến tính xác suất đã hiệu chuẩn của mô hình ngữ cảnh sâu (\texttt{visobert\_v5}) và mô hình từ vựng/char $n$-gram (\texttt{baseline\_v5}):
+  \begin{equation}
+    p_{\text{text}}(x') = 0.50 \cdot p_{\text{visobert\_v5}}(x') + 0.50 \cdot p_{\text{baseline\_v5}}(x').
+  \end{equation}
+  Khi hai mô hình đồng thuận (cả hai cao hoặc cả hai thấp), tín hiệu rơi dứt khoát vào vùng \texttt{dangerous} hoặc \texttt{safe}; khi chỉ một mô hình nghi ngờ (ví dụ tin cảnh báo công an thật có nhiều từ khóa nhạy cảm khiến \texttt{baseline} chấm cao nhưng \texttt{visobert} hiểu ngữ cảnh tuyên truyền chấm thấp, hoặc tin cờ bạc lách chữ số khiến \texttt{baseline} char $n$-gram bắt trúng), phép trung bình đẩy kết quả về đúng phía an toàn hoặc vùng đệm \texttt{suspicious} ($0.40$--$0.74$) để bộ luật \texttt{rules.py} và \texttt{url\_checker.py} ra quyết định cuối.
+\end{enumerate}
 
 \section{Hệ thống 12 luật chuyên gia (\texttt{rules.py}) và tương tác với AI}
 

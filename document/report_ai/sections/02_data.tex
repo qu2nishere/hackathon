@@ -1,6 +1,6 @@
 \chapter{Kỹ thuật Dữ liệu, Gán nhãn và Chống Rò rỉ}
 
-Trong bài toán phát hiện lừa đảo tiếng Việt với ngân sách thời gian 22 giờ, chất lượng dữ liệu và kỷ luật chia tập quyết định phần lớn độ tin cậy của mô hình ngoài thực tế. Chương này trình bày chi tiết nguồn dữ liệu, quy chuẩn gán nhãn, phân tích khám phá dữ liệu (EDA) qua bốn vòng lặp tinh chỉnh và cơ chế bốn lớp ngăn chặn rò rỉ dữ liệu.
+Trong bài toán phát hiện lừa đảo tiếng Việt với ngân sách thời gian 22 giờ, chất lượng dữ liệu và kỷ luật chia tập quyết định phần lớn độ tin cậy của mô hình ngoài thực tế. Chương này trình bày chi tiết nguồn dữ liệu, quy chuẩn gán nhãn, phân tích khám phá dữ liệu (EDA) qua năm vòng lặp tinh chỉnh và cơ chế bốn lớp ngăn chặn rò rỉ dữ liệu.
 
 \section{Chiến lược thu thập nguồn dữ liệu và ẩn danh hóa}
 
@@ -53,9 +53,9 @@ Mỗi mẫu dữ liệu được chuẩn hóa theo lược đồ $13$ cột UTF-
   \item \textbf{Xử lý ca biên:} Nếu phân vân quá $15$ giây $\Rightarrow$ đánh dấu \texttt{needs\_review = 1} để hai người hội ý cuối buổi; nếu vẫn không thống nhất thì loại bỏ khỏi tập dữ liệu. Với tin khớp nhiều thủ đoạn, ưu tiên gán \texttt{category} theo \emph{bên bị mạo danh} trước rồi mới đến thủ đoạn (ví dụ giả ngân hàng xin OTP là \texttt{impersonation\_bank}, xin OTP không mạo danh ai là \texttt{phishing\_account}).
 \end{enumerate}
 
-\section{Phân tích khám phá dữ liệu (EDA) qua 4 phiên bản}
+\section{Phân tích khám phá dữ liệu (EDA) qua 5 phiên bản}
 
-Bộ dữ liệu huấn luyện của ScamShield tiến hóa qua bốn vòng lặp có chủ đích (\texttt{train\_v1} $\to$ \texttt{train\_v4}), trong khi hai tập đánh giá \texttt{val.csv} ($320$ mẫu) và \texttt{test.csv} ($323$ mẫu) được \textbf{cố định hoàn toàn} xuyên suốt quá trình thí nghiệm để mọi chỉ số giữa các phiên bản có thể so sánh trực tiếp và công bằng. Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:dataset-evolution} tổng hợp đầy đủ quy mô và cơ cấu các tập dữ liệu.
+Bộ dữ liệu huấn luyện của ScamShield tiến hóa qua năm vòng lặp có chủ đích (\texttt{train\_v1} $\to$ \texttt{train\_v5}), trong khi hai tập đánh giá \texttt{val.csv} ($320$ mẫu) và \texttt{test.csv} ($323$ mẫu) được \textbf{cố định hoàn toàn} xuyên suốt quá trình thí nghiệm để mọi chỉ số giữa các phiên bản có thể so sánh trực tiếp và công bằng. Riêng bản \texttt{train\_v5.csv} ($3{,}016$ mẫu) bổ sung có mục tiêu $+54$ mẫu từ kiểm thử lỗi thực tế ngoài phân bố (gồm $+30$ mẫu tuyển CTV mồi miễn phí ``không cọc, không phí'' qua TikTok/YouTube/Shopee/Zalo, $+16$ mẫu trúng thưởng không dấu kèm liên kết và $+8$ mẫu Hard Negative đối trọng như bạn bè rủ thả tim clip thật). Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:dataset-evolution} tổng hợp đầy đủ quy mô và cơ cấu các tập dữ liệu.
 
 \begin{table}[htbp]
 \centering
@@ -70,6 +70,7 @@ Bộ dữ liệu huấn luyện của ScamShield tiến hóa qua bốn vòng l�
 \texttt{train\_v2.csv} (v2) & 2,304 & 1,921 & 383 & 16.6\% & 645 & 1,659 & 1,160 \\
 \texttt{train\_v3.csv} (v3) & 2,280 & 1,603 & 677 & 29.7\% & 903 & 1,377 & 930 \\
 \texttt{train\_v4.csv} (v4) & 2,962 & 1,921 & 1,041 & 35.1\% & 870 & 2,092 & 1,220 \\
+\textbf{\texttt{train\_v5.csv} (v5)} & \textbf{3,016} & \textbf{1,921} & \textbf{1,095} & \textbf{36.3\%} & \textbf{916} & \textbf{2,100} & \textbf{1,228} \\
 \midrule
 \texttt{val.csv} (cố định) & 320 & 320 & 0 & 0.0\% & 49 & 271 & 203 \\
 \texttt{test.csv} (khóa sạch) & 323 & 323 & 0 & 0.0\% & 49 & 274 & 206 \\
@@ -80,22 +81,22 @@ Bộ dữ liệu huấn luyện của ScamShield tiến hóa qua bốn vòng l�
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.88\textwidth]{figures/fig1_dataset_evolution.png}
-  \caption{Tiến hóa quy mô, tỉ lệ dữ liệu thực tế/tổng hợp và cơ cấu nhãn Hard Negative qua 4 vòng dữ liệu.}
+  \caption{Tiến hóa quy mô, tỉ lệ dữ liệu thực tế/tổng hợp và cơ cấu nhãn Hard Negative qua 5 vòng dữ liệu (\texttt{v1}--\texttt{v5}).}
   \label{fig:dataset-evolution}
 \end{figure}
 
-Ba nhận xét định lượng quan trọng rút ra từ Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:category-eda}:
+Bốn nhận xét định lượng quan trọng rút ra từ Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:category-eda}:
 \begin{itemize}[leftmargin=1.4em, itemsep=3pt]
-  \item \textbf{Kiểm soát nghiêm ngặt trần dữ liệu tổng hợp:} Dù tăng quy mô ở \texttt{train\_v4} lên $2{,}962$ mẫu, tỉ lệ \texttt{synthetic} đạt $35.1\%$ --- vẫn nằm dưới ngưỡng giới hạn an toàn $40\%$ đã đặt ra trong kế hoạch để tránh hiện tượng mô hình học lệch văn phong do AI sinh. Cả \texttt{val} và \texttt{test} duy trì tuyệt đối $0\%$ dữ liệu tổng hợp.
+  \item \textbf{Kiểm soát nghiêm ngặt trần dữ liệu tổng hợp:} Dù tăng quy mô ở \texttt{train\_v5} lên $3{,}016$ mẫu, tỉ lệ \texttt{synthetic} đạt $36.3\%$ --- vẫn nằm dưới ngưỡng giới hạn an toàn $40\%$ đã đặt ra trong kế hoạch để tránh hiện tượng mô hình học lệch văn phong do AI sinh. Cả \texttt{val} và \texttt{test} duy trì tuyệt đối $0\%$ dữ liệu tổng hợp và $0$ mẫu trùng lặp với \texttt{train\_v5}.
   \item \textbf{Tỉ trọng Hard Negative rất cao:} Nhóm tin bình thường khó chiếm tới $63.4\%$ trong \texttt{val} ($203/320$) và $63.8\%$ trong \texttt{test} ($206/323$). Đây là bài kiểm tra khắc nghiệt, phản ánh sát thực tế hộp thư tiếng Việt chứa nhiều thông báo ngân hàng, nhà mạng và tin nhắn giao dịch thật.
-  \item \textbf{Độ dài văn bản và độ phủ \texttt{max\_length = 256}:} Hình~\ref{fig:category-eda}(b) cho thấy trung vị độ dài tin nhắn ở mức $28$ từ (\texttt{train\_v4}), $39$ từ (\texttt{val}) và $38$ từ (\texttt{test}); bách phân vị thứ $95$ (P95) lần lượt là $68$, $83$ và $82$ từ (tối đa $180$ từ trong \texttt{test}). Với bộ tách từ SentencePiece của ViSoBERT (trung bình $\approx 1.25$--$1.4$ subword/từ tiếng Việt), giới hạn \texttt{max\_length = 256} bao phủ trọn vẹn hơn $99\%$ mẫu mà không bị cắt cụt thông tin cuối câu (nơi thường chứa liên kết hoặc yêu cầu chuyển tiền).
-  \item \textbf{Lệch miền nền tảng (Domain Skew SMS vs Chat):} Do nguồn dữ liệu thật mở lớn nhất là \texttt{vietnamese\_sms\_dataset}, tin nhắn SMS chiếm $63.9\%$ trong \texttt{train\_v4} ($1{,}894/2{,}962$), $97.2\%$ trong \texttt{val} ($311/320$) và $99.1\%$ trong \texttt{test} ($320/323$). Đây là nguyên nhân chính khiến nhóm bổ sung các mẫu hội thoại Zalo, Messenger, Telegram, Discord trong \texttt{v3} và \texttt{v4}, đồng thời ghi nhận rõ giới hạn này trong Model Card (Chương~\ref{ch:experiments}).
+  \item \textbf{Độ dài văn bản và độ phủ \texttt{max\_length = 256}:} Hình~\ref{fig:category-eda}(b) cho thấy trung vị độ dài tin nhắn ở mức $29$ từ (\texttt{train\_v5}), $39$ từ (\texttt{val}) và $38$ từ (\texttt{test}); bách phân vị thứ $95$ (P95) lần lượt là $68$, $83$ và $82$ từ (tối đa $180$ từ trong \texttt{test}). Với bộ tách từ SentencePiece của ViSoBERT (trung bình $\approx 1.25$--$1.4$ subword/từ tiếng Việt), giới hạn \texttt{max\_length = 256} bao phủ trọn vẹn hơn $99\%$ mẫu mà không bị cắt cụt thông tin cuối câu (nơi thường chứa liên kết hoặc yêu cầu chuyển tiền).
+  \item \textbf{Lệch miền nền tảng (Domain Skew SMS vs Chat):} Do nguồn dữ liệu thật mở lớn nhất là \texttt{vietnamese\_sms\_dataset}, tin nhắn SMS chiếm $63.5\%$ trong \texttt{train\_v5} ($1{,}914/3{,}016$), $97.2\%$ trong \texttt{val} ($311/320$) và $99.1\%$ trong \texttt{test} ($320/323$). Đây là nguyên nhân chính khiến nhóm liên tục bổ sung các mẫu hội thoại Zalo, Messenger, Telegram, Discord trong \texttt{v3}--\texttt{v5}, đồng thời ghi nhận rõ giới hạn này trong Model Card (Chương~\ref{ch:experiments}).
 \end{itemize}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.88\textwidth]{figures/fig2_category_length_eda.png}
-  \caption{Phân bố 12 nhóm thủ đoạn lừa đảo trong \texttt{train\_v4} (a) và phân bố độ dài tin nhắn theo số từ (b).}
+  \caption{Phân bố 12 nhóm thủ đoạn lừa đảo trong \texttt{train\_v5} ($N_{\text{scam}}=916$) (a) và phân bố độ dài tin nhắn theo số từ (b).}
   \label{fig:category-eda}
 \end{figure}
 

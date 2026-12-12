@@ -18,9 +18,9 @@
 }
 
 % --- Page geometry & spacing (pure LaTeX, zero extra packages) ---
-\usepackage[top=1.8cm, bottom=1.8cm, left=2.1cm, right=1.9cm]{geometry}
-\linespread{1.08}\selectfont
-\setlength{\parskip}{2.6pt}
+\usepackage[top=1.62cm, bottom=1.62cm, left=2.0cm, right=1.85cm]{geometry}
+\linespread{1.04}\selectfont
+\setlength{\parskip}{2.1pt}
 \setlength{\parindent}{0pt}
 \emergencystretch=3em
 
@@ -210,11 +210,11 @@
     \small
     \begin{tabularx}{\linewidth}{@{}l L@{}}
       \textbf{Hệ thống:} & ScamShield (Chrome Extension + FastAPI Server + Offline ML Pipeline) \\
-      \textbf{Phạm vi báo cáo:} & Phân hệ Dữ liệu, Tiền xử lý, Huấn luyện, Đánh giá, ONNX \& Tích hợp Fusion \\
-      \textbf{Mô hình cốt lõi:} & \texttt{uitnlp/visobert} (XLM-RoBERTa 12 tầng) \& Baseline TF-IDF (Char+Word) + LogReg \\
-      \textbf{Kho lưu trữ mô hình:} & Hugging Face Hub (\texttt{morex3/scamshield-vi-model}) \\
-      \textbf{Kết quả tiêu biểu:} & Test khóa sạch ($N=323$): Baseline v3 $F_1 = 0.9412$ (HardNeg FPR $0.97\%$);\\
-                                   & Validation cố định ($N=320$): viSoBERT v4 (Epoch 2) $F_1 = 0.9600$ ($94.1\%$ Prec.) \\
+      \textbf{Phạm vi báo cáo:} & Phân hệ Dữ liệu, Tiền xử lý, Huấn luyện, Hiệu chuẩn, ONNX \& Fusion \\
+      \textbf{Mô hình cốt lõi:} & \texttt{uitnlp/visobert} (XLM-RoBERTa 12 tầng), TF-IDF + LogReg \& Soft Ensemble \\
+      \textbf{Kho lưu trữ mô hình:} & Hugging Face Hub (\texttt{morex3/scamshield-vi-model}, tag \texttt{v5}) \\
+      \textbf{Kết quả tiêu biểu:} & Validation ($N=320$): viSoBERT v4 $F_1 = 0.9899$; Ensemble v5 $F_1 = 0.9897$ ($100\%$ Prec., $0\%$ HN FP);\\
+                                   & Test sạch ($N=323$): viSoBERT v4 $F_1 = 0.9388$; Ensemble v5 ROC-AUC $= 0.9971$ ($0\%$ HN mức đỏ) \\
       \textbf{Ngày lập báo cáo:} & 12 tháng 12 năm 2026 \\
     \end{tabularx}
   \end{tcolorbox}

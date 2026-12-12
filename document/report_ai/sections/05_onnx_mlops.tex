@@ -23,55 +23,58 @@ Trong quá trình kiểm thử đường ống tự động (\texttt{training/sc
 
 \section{Lượng tử hóa động INT8 chọn lọc và đánh đổi triển khai}
 
-Sau khi xuất đồ thị FP32 sạch (\texttt{opset\_version = 17}, bật \texttt{do\_constant\_folding = True}), tệp \texttt{model\_fp32.onnx} ($372.36\text{ MB}$) được tiền xử lý đồ thị bằng \texttt{quant\_pre\_process} rồi nén bằng lượng tử hóa động (\texttt{quantize\_dynamic}). Để tối ưu cân bằng giữa tốc độ CPU và độ chính xác xác suất:
+Sau khi xuất đồ thị FP32 sạch (\texttt{opset\_version = 17}, bật \texttt{do\_constant\_folding = True}), tệp \texttt{model\_fp32.onnx} ($372.37\text{ MiB} \approx 390.5\text{ MB}$ hệ thập phân) được tiền xử lý đồ thị bằng \texttt{quant\_pre\_process} rồi nén bằng lượng tử hóa động (\texttt{quantize\_dynamic}). Để tối ưu cân bằng giữa tốc độ CPU và độ chính xác xác suất:
 \begin{itemize}[leftmargin=1.4em, itemsep=3pt]
   \item Chỉ lượng tử hóa các phép nhân ma trận \texttt{MatMul} của $12$ tầng encoder bằng kiểu \texttt{QuantType.QUInt8} kết hợp \textbf{lượng tử hóa theo từng kênh (\texttt{per\_channel = True})}.
   \item \textbf{Giữ nguyên FP32 cho các lớp \texttt{Embedding} và đầu phân loại \texttt{Gemm}} (\texttt{classifier.dense}, \texttt{classifier.out\_proj}) vì chúng chiếm dung lượng nhỏ nhưng ảnh hưởng trực tiếp đến biên quyết định xác suất.
 \end{itemize}
 
-Thực nghiệm kiểm chứng trên $100$ mẫu từ tập \texttt{val.csv} (Bảng~\ref{tab:onnx-benchmark} và Hình~\ref{fig:onnx-tradeoff}) cho thấy bức tranh đánh đổi rõ ràng giữa ba phương án suy luận CPU:
+Thực nghiệm kiểm chứng trên $100$ mẫu từ tập \texttt{val.csv} (Bảng~\ref{tab:onnx-benchmark} và Hình~\ref{fig:onnx-tradeoff}) cho thấy bức tranh đánh đổi rõ ràng giữa các phương án suy luận CPU qua các thế hệ \texttt{v1}--\texttt{v5}:
 
 \begin{table}[htbp]
 \centering
-\caption{So sánh dung lượng, độ trễ CPU và sai số xác suất giữa các định dạng mô hình.}
+\caption{So sánh dung lượng (MiB nhị phân), độ trễ CPU cục bộ và sai số xác suất giữa các định dạng mô hình.}
 \label{tab:onnx-benchmark}
 \small
 \begin{tabularx}{\textwidth}{@{}L r r r r r@{}}
 \toprule
 \textbf{Cấu hình mô hình} & \textbf{Dung lượng} & \textbf{CPU TB} & \textbf{CPU P95} & \textbf{$\overline{|\Delta p|}$} & \textbf{$\max |\Delta p|$} \\
 \midrule
-TF-IDF Baseline (\texttt{baseline.joblib}) & $0.98\text{ MB}$ & $\approx 1.5\text{ ms}$ & $\approx 3.0\text{ ms}$ & --- & --- \\
-viSoBERT ONNX FP32 (\texttt{model\_fp32.onnx}) & $372.36\text{ MB}$ & $\approx 235\text{ ms}$ & $\approx 420\text{ ms}$ & $0.0000$ & $0.0000$ \\
-viSoBERT v1 ONNX INT8 (\texttt{model.onnx}) & $128.21\text{ MB}$ & $105.5\text{ ms}$ & $255.8\text{ ms}$ & $0.0023$ & $0.0332$ \\
-viSoBERT v3 ONNX INT8 (\texttt{model.onnx}) & $128.21\text{ MB}$ & $126.7\text{ ms}$ & $256.8\text{ ms}$ & $0.0023$ & $0.0428$ \\
+TF-IDF Baseline (\texttt{baseline.joblib}) & $0.98\text{ MiB}$ & $\approx 1.5\text{ ms}$ & $\approx 3.0\text{ ms}$ & --- & --- \\
+viSoBERT ONNX FP32 (\texttt{model\_fp32.onnx}) & $372.37\text{ MiB}$ & $\approx 235\text{ ms}^*$ & $\approx 420\text{ ms}$ & $0.0000$ & $0.0000$ \\
+viSoBERT v3 ONNX INT8 (\texttt{model.onnx}) & $128.21\text{ MiB}$ & $126.7\text{ ms}$ & $256.8\text{ ms}$ & $0.0023$ & $0.0428$ \\
+viSoBERT v4 ONNX INT8 (\texttt{model.onnx}) & $128.27\text{ MiB}$ & $96.5\text{ ms}$ & $170.7\text{ ms}$ & $0.0004$ & $0.0244$ \\
+viSoBERT v5 ONNX INT8 (\texttt{model.onnx}) & $128.27\text{ MiB}$ & $113.7\text{ ms}$ & $315.7\text{ ms}$ & $0.0029$ & $0.0390$ \\
 \bottomrule
+\multicolumn{6}{@{}l}{\footnotesize $^*$ Đo trên CPU laptop cục bộ (độ dài cố định); với \texttt{dynamic padding} trên máy chủ đa nhân, FP32 đạt $\approx 47\text{ ms/tin}$ (\texttt{MODEL\_CARD.md}).}
 \end{tabularx}
 \end{table}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.88\textwidth]{figures/fig6_onnx_tradeoff.png}
-  \caption{Đánh đổi dung lượng/độ trễ CPU (a) và kiểm chứng sai số xác suất PyTorch vs ONNX (b).}
+  \caption{Đánh đổi dung lượng/độ trễ CPU (a) và kiểm chứng sai số xác suất PyTorch vs ONNX (b) tới bản \texttt{v5}.}
   \label{fig:onnx-tradeoff}
 \end{figure}
 
-Nhìn vào Bảng~\ref{tab:onnx-benchmark}, lượng tử hóa \texttt{per-channel QUInt8} cắt giảm gần \textbf{$3\times$ dung lượng} ($372.36 \to 128.21\text{ MB}$), giữ độ trễ CPU trung bình ở mức \textbf{$105.5$--$126.7\text{ ms}$} (P95 $\approx 256\text{ ms}$, nhỏ hơn $3\times$ so với ngưỡng SLA $800\text{ ms}$) và sai số trung bình cực thấp ($\overline{|\Delta p|} = 0.0023$, tức $0.23\%$). Tuy nhiên, trên một số ít mẫu nằm sát biên quyết định $p \approx 0.5$ (nơi đạo hàm hàm softmax $\sigma'(z) = p(1-p)$ đạt cực đại $0.25$), độ lệch cực đại của INT8 đạt $0.0332$--$0.0428$, vượt nhẹ ngưỡng đặc tả $0.02$. Vì vậy, hệ thống giữ \emph{cả hai tệp} (\texttt{model.onnx} và \texttt{model\_fp32.onnx}) trên kho Hugging Face và cho phép máy chủ chuyển đổi linh hoạt qua biến môi trường \texttt{ONNX\_PRECISION=int8|fp32} mà không cần sửa mã nguồn.
+Nhìn vào Bảng~\ref{tab:onnx-benchmark}, lượng tử hóa \texttt{per-channel QUInt8} cắt giảm gần \textbf{$3\times$ dung lượng} ($372.37 \to 128.27\text{ MiB}$, tương đương $390.5 \to 134.5\text{ MB}$ hệ thập phân), giữ độ trễ CPU trung bình ở mức \textbf{$96.5$--$113.7\text{ ms}$} (dư chuẩn SLA $800\text{ ms}$) và sai số trung bình rất thấp ($\overline{|\Delta p|} = 0.0004$ ở \texttt{v4} và $0.0029$ ở \texttt{v5}). Đáng chú ý, sai số INT8 của \texttt{v5} lớn hơn nhẹ so với \texttt{v4} là hoàn toàn có thể giải thích bằng giải tích: do Label Smoothing giữ xác suất của \texttt{v5} ở vùng mềm hơn thay vì bão hòa ở $0.0001$/$0.9999$, đạo hàm hàm sigmoid $\sigma'(z) = p(1-p)$ lớn hơn nên nhiễu lượng tử hóa $\Delta z$ khuếch đại ra $\Delta p$ rõ hơn ($\max |\Delta p| = 0.0390 > 0.02$). Vì vậy, hệ thống xuất và lưu \emph{cả hai tệp} (\texttt{model.onnx} và \texttt{model\_fp32.onnx}) trên kho Hugging Face; khuyến nghị dùng \texttt{ONNX\_PRECISION=fp32} khi máy chủ đủ RAM ($\approx 1\text{ GB}$, sai số $0.000000$) và \texttt{int8} cho môi trường tài nguyên hạn chế.
 
 \section{Quy trình đồng bộ MLOps qua Hugging Face Hub}
 
-Để tách biệt hoàn toàn vòng đời huấn luyện ngoại tuyến (nhóm Model) với vòng đời triển khai dịch vụ (nhóm Server), toàn bộ tệp mô hình được trao đổi qua một kho duy nhất trên Hugging Face Hub: \texttt{morex3/scamshield-vi-model} (chi tiết tại \texttt{document/model-sync.md}). Quy trình đồng bộ gồm bốn cơ chế bảo đảm an toàn sản phẩm:
+Để tách biệt hoàn toàn vòng đời huấn luyện ngoại tuyến (nhóm Model) với vòng đời triển khai dịch vụ (nhóm Server), toàn bộ tệp mô hình được trao đổi qua một kho duy nhất trên Hugging Face Hub: \texttt{morex3/scamshield-vi-model} (bản phát hành chính thức gắn thẻ \texttt{v5}, mã commit \texttt{45e80018}, chi tiết tại \texttt{document/model-sync.md}). Quy trình đồng bộ gồm bốn cơ chế bảo đảm an toàn sản phẩm:
 
 \begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
-  \item \textbf{Đóng gói chuẩn hóa có kiểm tra trước (\texttt{training/scripts/publish\_model.py}):} Trước khi đẩy lên Hub, script kiểm tra đầy đủ các tệp bắt buộc (\texttt{model.onnx}, tokenizer, \texttt{config.json}, \texttt{labels.json}, \texttt{preprocess\_config.json}, \texttt{baseline.joblib}), tự sinh tệp \texttt{manifest.json} chứa phiên bản mô hình, \texttt{preprocess\_version}, \texttt{sklearn\_version}, mã commit Git và chỉ số thực nghiệm tương ứng, đồng thời gắn thẻ phiên bản Git tag (\texttt{v1}, \texttt{v3}, \texttt{v4}...) để máy chủ có thể ghim cứng khi trình diễn.
-  \item \textbf{Tách biệt tải và nạp mô hình (\texttt{server/scripts/pull\_model.py}):} Máy chủ mặc định không phụ thuộc mạng khi khởi động (\texttt{HF\_DOWNLOAD\_ON\_START = false}); lệnh \texttt{pull\_model.py} chỉ tải các tệp thay đổi (bỏ qua \texttt{model\_fp32.onnx} nặng $390\text{ MB}$ trừ khi truyền cờ \texttt{--fp32}), sau đó nạp thử và chấm điểm một tin lừa đảo mẫu để xác nhận đầu cuối.
+  \item \textbf{Đóng gói chuẩn hóa có kiểm tra trước (\texttt{training/scripts/publish\_model.py}):} Trước khi đẩy lên Hub, script kiểm tra đầy đủ các tệp bắt buộc (\texttt{model.onnx}, tokenizer, \texttt{config.json}, \texttt{labels.json}, \texttt{preprocess\_config.json}, \texttt{baseline.joblib}), tự sinh tệp \texttt{manifest.json} chứa phiên bản mô hình, \texttt{preprocess\_version}, \texttt{sklearn\_version}, mã commit Git và chỉ số thực nghiệm tương ứng, đồng thời gắn thẻ phiên bản Git tag (\texttt{v1}, \texttt{v3}, \texttt{v4}, \texttt{v5}) để máy chủ có thể ghim cứng khi trình diễn và kích hoạt chế độ \texttt{MODEL\_BACKEND = ensemble}.
+  \item \textbf{Tách biệt tải và nạp mô hình (\texttt{server/scripts/pull\_model.py}):} Máy chủ mặc định không phụ thuộc mạng khi khởi động (\texttt{HF\_DOWNLOAD\_ON\_START = false}); lệnh \texttt{pull\_model.py} chỉ tải các tệp thay đổi (bỏ qua \texttt{model\_fp32.onnx} nặng $390.5\text{ MB}$ trừ khi truyền cờ \texttt{--fp32}), sau đó nạp thử và chấm điểm một tin lừa đảo mẫu để xác nhận đầu cuối.
   \item \textbf{Tự cập nhật nóng không cần khởi động lại (\texttt{app/services/model\_updater.py}):} Khi bật \texttt{HF\_AUTO\_UPDATE\_MINUTES = 10}, máy chủ định kỳ kiểm tra commit mới nhất trên nhánh \texttt{main} của kho mô hình; nếu có bản mới, tải về thư mục tạm, kiểm tra nạp thành công rồi hoán đổi con trỏ mô hình trong bộ nhớ. Nếu bản mới lỗi (lệch phiên bản hoặc hỏng tệp), máy chủ tự động giữ nguyên mô hình cũ đang hoạt động.
   \item \textbf{Nhận diện độ chính xác theo nội dung đồ thị ONNX:} Máy chủ tự phân tích các nút toán tử bên trong tệp ONNX (\texttt{MatMulInteger} / \texttt{DynamicQuantizeLinear}) để báo nhãn \texttt{-int8} hay \texttt{-fp32} trung thực tại điểm cuối \texttt{GET /health}, tránh sai lệch do đặt nhầm tên tệp.
 \end{enumerate}
 
-\section{Khắc phục tương thích môi trường Windows và GPU cục bộ}
+\section{Khắc phục tương thích môi trường Windows và thư viện triển khai}
 
-Trong quá trình triển khai thực chiến trên máy phát triển Windows (Python 3.12, GPU GTX 1650), nhóm đồng thời xử lý hai rào cản hạ tầng quan trọng:
+Trong quá trình triển khai thực chiến trên máy phát triển Windows (Python 3.12, GPU GTX 1650) và máy chủ sản phẩm, nhóm đồng thời xử lý ba rào cản hạ tầng quan trọng:
 \begin{itemize}[leftmargin=1.4em, itemsep=3pt]
-  \item \textbf{Chặn tải \texttt{pytorch\_model.bin} trên \texttt{transformers 5.x}:} Do lỗ hổng bảo mật \texttt{CVE-2025-32434}, \texttt{transformers 5.x} từ chối nạp tệp trọng số \texttt{.bin} (định dạng của \texttt{uitnlp/visobert}) nếu \texttt{torch < 2.6}. Nhóm đã nâng cấp lên \texttt{torch 2.6.0+cu124} để nạp an toàn mà không dùng bất kỳ biện pháp vượt rào bảo mật nào.
+  \item \textbf{Chặn tải \texttt{pytorch\_model.bin} trên \texttt{transformers 5.x}:} Do lỗ hổng bảo mật \texttt{CVE-2025-32434}, \texttt{transformers 5.x} từ chối nạp tệp trọng số \texttt{.bin} (định dạng của \texttt{uitnlp/visobert}) nếu \texttt{torch < 2.6}. Nhóm đã nâng cấp lên \texttt{torch 2.6.0+cu124} trên máy huấn luyện cục bộ để nạp an toàn mà không dùng bất kỳ biện pháp vượt rào bảo mật nào.
+  \item \textbf{Ghim phiên bản \texttt{transformers==4.57.3} và \texttt{scikit-learn==1.8.x} cho triển khai:} Kiểm thử chéo giữa môi trường cục bộ (\texttt{transformers 5.13.0}) và môi trường máy chủ/Colab phát hiện \texttt{transformers 5.x} thay đổi cách tuần tự hóa \texttt{extra\_special\_tokens} và có sai khác tách từ SentencePiece tiếng Việt trên \texttt{uitnlp/visobert}. Do đó, môi trường suy luận sản phẩm bắt buộc ghim \texttt{transformers==4.57.3} cùng \texttt{scikit-learn==1.8.0} (để tương thích nhị phân tệp \texttt{baseline.joblib}).
   \item \textbf{Lỗi treo tải nền Xet của \texttt{huggingface\_hub} trên Windows:} Khi tải tệp lớn qua backend Xet trên Windows dễ xảy ra hiện tượng tệp \texttt{*.incomplete} đứng yên ở $0\text{ MB}$. Việc đặt biến \texttt{os.environ.setdefault("HF\_HUB\_DISABLE\_XET", "1")} ngay đầu \texttt{train\_visobert.py} đã khắc phục triệt để lỗi này và ổn định cả chiều tải xuống lẫn chiều đẩy mô hình lên Hub.
 \end{itemize}

@@ -3,17 +3,19 @@
 Trong khuôn khổ thời gian giới hạn của Hackathon 2026, phân hệ Trí tuệ Nhân tạo của hệ thống \textbf{ScamShield} đã được thiết kế, cài đặt, kiểm chứng và đóng gói hoàn chỉnh từ đầu đến cuối theo đúng chuẩn kỹ thuật sản phẩm:
 
 \begin{itemize}[leftmargin=1.4em, itemsep=4pt]
-  \item \textbf{Về kiến trúc và kỷ luật kỹ thuật:} Tách bạch sạch sẽ giữa tiện ích Client mỏng và máy chủ suy luận AI (ADR-004), duy trì một nguồn chân lý duy nhất cho bộ tiền xử lý chống lách \texttt{PREPROCESS\_VERSION = 2}, thiết lập quy trình làm sạch và chia tập chống rò rỉ dữ liệu 4 lớp (đạt $0$ trùng lặp và $0$ rò rỉ \texttt{group\_id}), đồng thời bảo đảm tuyệt đối nguyên tắc không lưu trữ nội dung tin nhắn cá nhân.
-  \item \textbf{Về hiệu năng mô hình và kết hợp đa nguồn:} Kết hợp hài hòa giữa đường cơ sở nhẹ \textbf{TF-IDF (char+word) + Logistic Regression} và mô hình ngôn ngữ chuyên biệt mạng xã hội tiếng Việt \textbf{ViSoBERT}, bổ trợ bởi $12$ luật chuyên gia và công thức tổng hợp xác suất \textbf{Noisy-OR} đã hiệu chỉnh định lượng ($W_{\text{TEXT}} = 0.85$). Trên tập kiểm thử khóa sạch ($323$ mẫu thật, $206$ Hard Negative), \texttt{baseline\_v3} đạt $F_1 = 0.9412$ với tỉ lệ báo nhầm Hard Negative chỉ $0.97\%$ ($0\%$ mức nguy hiểm); \texttt{visobert\_v3} đạt $F_1$ không dấu $0.8679$; và bản cải tiến \texttt{visobert\_v4} đang đạt đỉnh $F_1 = 0.9600$ trên tập kiểm định tại Epoch 2.
-  \item \textbf{Về tối ưu suy luận và MLOps:} Giải quyết dứt điểm các lỗi thực tế khi xuất ONNX cho XLM-RoBERTa trên \texttt{transformers 5.x} / PyTorch 2.6 (đưa sai số FP32 về đúng $0.000000$), cung cấp bản lượng tử hóa \texttt{per-channel QUInt8} nhỏ gọn $128.21\text{ MB}$ với độ trễ CPU $105.5$--$126.7\text{ ms/tin}$ (dư chuẩn SLA $\le 800\text{ ms}$), và vận hành kênh đồng bộ tự động có kiểm soát phiên bản qua Hugging Face Hub (\texttt{morex3/scamshield-vi-model}).
+  \item \textbf{Về kiến trúc và kỷ luật kỹ thuật:} Tách bạch sạch sẽ giữa tiện ích Client mỏng và máy chủ suy luận AI (ADR-004), duy trì một nguồn chân lý duy nhất cho bộ tiền xử lý chống lách \texttt{PREPROCESS\_VERSION = 2}, thiết lập quy trình làm sạch và chia tập chống rò rỉ dữ liệu 4 lớp qua $5$ vòng dữ liệu ($0$ trùng lặp và $0$ rò rỉ \texttt{group\_id}), đồng thời bảo đảm tuyệt đối nguyên tắc không lưu trữ nội dung tin nhắn cá nhân.
+  \item \textbf{Về hiệu năng, hiệu chuẩn và kết hợp đa nguồn:} Kết hợp hài hòa giữa đường cơ sở nhẹ \textbf{TF-IDF (char+word) + Logistic Regression} và mô hình ngôn ngữ chuyên biệt mạng xã hội tiếng Việt \textbf{ViSoBERT}, xử lý tận gốc lỗi quá tự tin của \texttt{v4} bằng \textbf{Label Smoothing ($\varepsilon = 0.1$)}, tăng chuẩn hóa (\texttt{dropout = 0.2}, \texttt{weight\_decay = 0.05}) và \textbf{Soft-voting Ensemble} ($0.50\cdot p_{\text{visobert\_v5}} + 0.50\cdot p_{\text{baseline\_v5}}$), bổ trợ bởi $12$ luật chuyên gia và công thức tổng hợp \textbf{Noisy-OR} ($W_{\text{TEXT}} = 0.85$). Trên \texttt{val.csv} ($N=320$), \texttt{visobert\_v4} đạt $F_1 = 0.9899$ và \texttt{Ensemble v5} đạt $F_1 = 0.9897$ (Precision $1.0000$, ROC-AUC $0.9997$, $0$ HN FP). Trên \texttt{test.csv} ($N=323$, $206$ HN), bản chính thức \texttt{Ensemble v5} đạt ROC-AUC cao nhất \textbf{$0.9971$}, đưa tỉ lệ Hard Negative chạm mức đỏ về \textbf{$0/206$ ($0.00\%$)} và vượt qua trọn vẹn các ca stress-test thực tế ngoài phân bố lẫn $10$ mẫu Phụ lục A.
+  \item \textbf{Về tối ưu suy luận và MLOps:} Giải quyết dứt điểm ba lỗi thực tế khi xuất ONNX cho XLM-RoBERTa trên \texttt{transformers 5.x} / PyTorch 2.6 (đưa sai số FP32 về đúng $0.000000$, dung lượng $372.37\text{ MiB} \approx 390.5\text{ MB}$), cung cấp bản lượng tử hóa \texttt{per-channel QUInt8} nhỏ gọn $128.27\text{ MiB}$ ($\approx 134.5\text{ MB}$) với độ trễ CPU cục bộ $96.5$--$113.7\text{ ms/tin}$ (dư chuẩn SLA $\le 800\text{ ms}$), và vận hành kênh đồng bộ tự động có kiểm soát phiên bản qua Hugging Face Hub (\texttt{morex3/scamshield-vi-model}, tag \texttt{v5}, commit \texttt{45e80018}).
 \end{itemize}
 
-Toàn bộ mã nguồn huấn luyện, đánh giá, xuất ONNX, công cụ kiểm thử cục bộ (\texttt{demo\_tester.py}) và quy trình công bố mô hình đều đã sẵn sàng để đội ngũ tiếp tục mở rộng dữ liệu chat thực tế và nâng cấp mô hình liên tục sau cuộc thi mà không phải thiết kế lại hạ tầng.
+Toàn bộ mã nguồn huấn luyện, đánh giá, xuất ONNX, công cụ kiểm thử cục bộ (\texttt{demo\_tester.py}), thẻ mô hình (\texttt{training/MODEL\_CARD.md}) và quy trình công bố mô hình đều đã đồng bộ và sẵn sàng để đội ngũ tiếp tục mở rộng dữ liệu chat thực tế và tích hợp đa phương thức (bao gồm nhánh phát hiện ảnh AI) sau cuộc thi mà không phải thiết kế lại hạ tầng.
 
 % ==================== REFERENCES ====================
-\vspace{0.5cm}
-{\let\clearpage\relax\let\cleardoublepage\relax
-\begin{thebibliography}{9}
+\vspace{0.25cm}
+{\small\let\clearpage\relax\let\cleardoublepage\relax
+\begin{thebibliography}{10}
+\setlength{\itemsep}{2pt}
+\setlength{\parskip}{0pt}
 \addcontentsline{toc}{chapter}{Tài liệu tham khảo}
 
 \bibitem{visobert2023}
@@ -25,6 +27,16 @@ Proceedings of the 2023 Conference on Empirical Methods in Natural Language Proc
 Alexis Conneau, Kartikay Khandelwal, Naman Goyal, Vishrav Chaudhary, Guillaume Wenzek, Francisco Guzm{\'a}n, Edouard Grave, Myle Ott, Luke Zettlemoyer, and Veselin Stoyanov (2020).
 \textit{Unsupervised Cross-lingual Representation Learning at Scale}.
 Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL 2020), pp. 8440--8451.
+
+\bibitem{muller2019}
+Rafael M{\"u}ller, Simon Kornblith, and Geoffrey Hinton (2019).
+\textit{When Does Label Smoothing Help?}
+Advances in Neural Information Processing Systems (NeurIPS 2019), Vol. 32, pp. 4694--4703.
+
+\bibitem{guo2017}
+Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian Q. Weinberger (2017).
+\textit{On Calibration of Modern Neural Networks}.
+Proceedings of the 34th International Conference on Machine Learning (ICML 2017), PMLR Vol. 70, pp. 1321--1330.
 
 \bibitem{q8bert2019}
 Ofir Zafrir, Guy Boudoukh, Peter Izsak, and Moshe Wasserblat (2019).
@@ -53,7 +65,7 @@ Kho lưu trữ GitHub: \texttt{trannguyenthaituan251209/vietnamese\_sms\_dataset
 
 \bibitem{scamshieldspec}
 Nhóm Dự án ScamShield (2026).
-\textit{Đặc tả Dự án Hệ thống Cảnh báo Lừa đảo qua Tin nhắn (document.md v2.0), Kế hoạch ML 2 người và Tài liệu Đồng bộ Mô hình (model-sync.md)}.
+\textit{Đặc tả Dự án Hệ thống Cảnh báo Lừa đảo qua Tin nhắn (document.md v2.0), Thẻ mô hình (MODEL\_CARD.md) và Tài liệu Đồng bộ (model-sync.md)}.
 Tài liệu kỹ thuật nội bộ, Hackathon 2026.
 
 \end{thebibliography}
@@ -73,7 +85,7 @@ Bộ 10 tin nhắn mẫu dưới đây được dùng làm tiêu chuẩn kiểm 
 \caption{Danh sách 10 tin nhắn kiểm thử chuẩn (Phụ lục A của đặc tả ScamShield).}
 \label{tab:appendix-a}
 \small
-\begin{tabularx}{\textwidth}{@{}r L p{2.3cm} p{3.6cm}@{}}
+\begin{tabularx}{\textwidth}{@{}r L >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.6cm}@{}}
 \toprule
 \textbf{\#} & \textbf{Nội dung tin nhắn mẫu} & \textbf{Mức mong đợi} & \textbf{Category} \\
 \midrule
@@ -91,6 +103,7 @@ Bộ 10 tin nhắn mẫu dưới đây được dùng làm tiêu chuẩn kiểm 
 \end{tabularx}
 \end{table}
 
+\clearpage
 \section{Model Card tóm tắt (Phiên bản đóng gói dự án)}
 
 Bảng~\ref{tab:model-card} tổng hợp đầy đủ các thông số định danh, dữ liệu, siêu tham số, ngưỡng hợp nhất và giới hạn của mô hình ScamShield theo chuẩn quản trị mô hình mục 9.10 của đặc tả.
@@ -104,18 +117,18 @@ Bảng~\ref{tab:model-card} tổng hợp đầy đủ các thông số định d
 \toprule
 \textbf{Trường thông tin} & \textbf{Giá trị ghi nhận} \\
 \midrule
-\textbf{Tên kho mô hình} & \texttt{morex3/scamshield-vi-model} (Hugging Face Hub). \\
-\textbf{Ngày lập \& Phiên bản} & 12/12/2026 · Thế hệ \texttt{v3} (đã khóa Test) và thế hệ \texttt{v4} (đồng bộ \texttt{PREPROCESS\_VERSION = 2}). \\
-\textbf{Kiến trúc nền} & Mô hình chính: \texttt{uitnlp/visobert} (XLM-RoBERTa 12 tầng, không tách từ). Mô hình đối chứng/dự phòng: TF-IDF (\texttt{char\_wb 2--5} + \texttt{word 1--2}) + LogisticRegression (\texttt{scikit-learn 1.8.0}). \\
-\textbf{Tiền xử lý} & \texttt{server/app/services/preprocess.py}, \texttt{PREPROCESS\_VERSION = 2} (NFKC, xóa ký tự vô hình, confusables, mặt nạ thực thể, teencode). \\
-\textbf{Cơ cấu dữ liệu (bộ v4)} & Train: $2{,}962$ ($1{,}921$ thật + $1{,}041$ synthetic [$35.1\%$]; $870$ scam, $2{,}092$ normal, $1{,}220$ hard negative). Val: $320$ ($100\%$ thật, $203$ HN). Test: $323$ ($100\%$ thật, $206$ HN). \\
-\textbf{Nguồn dữ liệu \& Bản quyền} & \texttt{vietnamese\_sms\_dataset} (CC BY 4.0, đã rà lại nhãn), mẫu nguyên văn từ báo chí/ngân hàng, tin cộng đồng có đồng ý và biến thể tổng hợp chỉ dùng cho tập train. \\
+\textbf{Tên kho mô hình} & \texttt{morex3/scamshield-vi-model} @ tag \texttt{v5} (commit \texttt{45e80018}, có \texttt{manifest.json}). \\
+\textbf{Ngày lập \& Phiên bản} & 12/12/2026 · Phiên bản chính thức \texttt{v5} Soft-voting Ensemble (\texttt{visobert-scam-v5} + \texttt{tfidf-baseline-v5}). \\
+\textbf{Kiến trúc nền} & \texttt{MODEL\_BACKEND=ensemble}: $0.50\cdot p_{\text{visobert\_v5}} + 0.50\cdot p_{\text{baseline\_v5}}$ (\texttt{uitnlp/visobert} + TF-IDF \texttt{char\_wb 2-5} \& \texttt{word 1-2} + LogReg). \\
+\textbf{Tiền xử lý \& Thư viện} & \texttt{server/app/services/preprocess.py}, \texttt{PREPROCESS\_VERSION = 2} (không tách từ); ghim \texttt{transformers==4.57.3}, \texttt{onnxruntime==1.29.0}, \texttt{scikit-learn==1.8.0}. \\
+\textbf{Cơ cấu dữ liệu (bộ v5)} & Train: $3{,}016$ ($1{,}921$ thật + $1{,}095$ synthetic [$36.3\% \le 40\%$]; $916$ scam, $2{,}100$ normal, $1{,}228$ HN). Val: $320$ ($100\%$ thật, $203$ HN). Test: $323$ ($100\%$ thật, $206$ HN). \\
+\textbf{Siêu tham số v5} & ViSoBERT v5: \texttt{lr=1.5e-5}, \texttt{batch=16} ($8\times 2$), $3$ epochs (best Ep.2), \texttt{label\_smoothing=0.1}, \texttt{dropout=0.2}, \texttt{weight\_decay=0.05}, \texttt{fp16=True}, \texttt{class\_weight=balanced}. \\
 \textbf{Ngưỡng \& Fusion} & $W_{\text{TEXT}} = 0.85$, $W_{\text{IMAGE}} = 0.70$, $W_{\text{URL}} = 0.85$, $W_{\text{RULES}} = 0.50$; $T_{\text{SUSPICIOUS}} = 0.40$, $T_{\text{DANGEROUS}} = 0.75$. \\
-\textbf{Kết quả Test khóa (v3)} & \texttt{baseline\_v3}: $F_1 = 0.9412$, Prec $= 0.9057$, Rec $= 0.9796 \pm 0.0396$, AUC $= 0.9969$, HN FPR $= 0.97\%$, $F_1$ không dấu $= 0.8319$. \\
- & \texttt{visobert\_v3\_fp32}: $F_1 = 0.9038$, Prec $= 0.8545$, Rec $= 0.9592 \pm 0.0554$, AUC $= 0.9952$, HN FPR $= 2.91\%$, $F_1$ không dấu $= 0.8679$. \\
-\textbf{Kết quả Validation (v4)} & \texttt{visobert\_v4} (Epoch 2, \texttt{step 372}): $F_1 = 0.9600$, Prec $= 0.9412$, Rec $= 0.9796$, $\mathcal{L}_{\text{val}} = 0.0397$. \\
-\textbf{Định dạng suy luận} & \texttt{model.onnx} (INT8, $128.21\text{ MB}$, CPU $105$--$127\text{ ms}$, $\overline{|\Delta p|} = 0.0023$), \texttt{model\_fp32.onnx} ($372.36\text{ MB}$, $\Delta p = 0.0$), \texttt{baseline.joblib} ($0.98\text{ MB}$, CPU $\approx 1.5\text{ ms}$). \\
-\textbf{Hạn chế đã biết} & Tập đánh giá còn thiên về miền SMS ($>97\%$); độ tin cậy giảm với câu quá ngắn ($<5$ từ) thiếu ngữ cảnh hội thoại và văn bản hoàn toàn bằng tiếng Anh; chỉ hỗ trợ khuyến nghị cảnh báo, không thay thế phán đoán cuối cùng của người dùng. \\
+\textbf{Kết quả Validation ($320$)} & \texttt{visobert\_v4}: $F_1 = 0.9899$ ($0$ HN FP). \texttt{visobert\_v5}: $F_1 = 0.9796$. \texttt{baseline\_v5}: $F_1 = 0.9800$. \textbf{\texttt{Ensemble v5}}: $F_1 = 0.9897$, Prec $= 1.0000$, Rec $= 0.9796$, AUC $= 0.9997$, HN FP $= 0/203$. \\
+\textbf{Kết quả Test ($323$)} & \texttt{visobert\_v4}: $F_1 = 0.9388$, $F_1$ k.dấu $= 0.9167$, HN FP $= 2/206$ (nhưng $2/206$ mức đỏ). \\
+ & \textbf{\texttt{Ensemble v5}}: $F_1 = 0.9091$, Prec $= 0.9000$, Rec $= 0.9184 \pm 7.7\%$, \textbf{AUC $= 0.9971$}, HN FP $= 2/206$ ($0.97\%$, \textbf{$0/206$ mức đỏ}). \\
+\textbf{Định dạng suy luận} & \texttt{model\_fp32.onnx} ($372.37\text{ MiB} \approx 390.5\text{ MB}$, $\Delta p = 0.0$, khuyên dùng khi đủ RAM), \texttt{model.onnx} INT8 ($128.27\text{ MiB} \approx 134.5\text{ MB}$, CPU $113.7\text{ ms}$, $\overline{|\Delta p|} = 0.0029$), \texttt{baseline.joblib} ($0.98\text{ MiB}$, $\approx 1.5\text{ ms}$). \\
+\textbf{Hạn chế đã biết} & Tập \texttt{val}/\texttt{test} thiên về SMS ($>97\%$), train chứa $36.3\%$ synthetic; trọng số cứng $50/50$ làm pha loãng tín hiệu trên tin giả ngân hàng/cờ bạc không dấu; tin cực ngắn $3$--$5$ từ, OTP dịch vụ lạ/không thương hiệu dễ sát biên; mù tên miền do \texttt{urltoken} (phụ thuộc \texttt{url\_checker}); đánh đổi RAM FP32 ($390.5\text{ MB}$) với INT8 động ($\max |\Delta p| = 0.039$); bắt buộc ghim \texttt{transformers==4.57.3}, \texttt{scikit-learn==1.8.*}; tối ưu cho tiếng Việt, chưa xử lý voice/video deepfake. \\
 \bottomrule
 \end{tabularx}
 \end{table}
