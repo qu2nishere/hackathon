@@ -2,7 +2,7 @@
 
 Kế hoạch: [plan.md](plan.md). Cập nhật cuối mỗi lượt, khoảng 1 phút. Không ghi nội dung tin nhắn vào đây.
 
-**Cập nhật lần cuối:** 12/12 10:35 · **Đang làm:** Bước 1 · **Bị kẹt:** không
+**Cập nhật lần cuối:** 12/12 10:55 · **Đang làm:** Bước 2 · **Bị kẹt:** không
 
 ## Tổng quan
 
@@ -10,7 +10,7 @@ Kế hoạch: [plan.md](plan.md). Cập nhật cuối mỗi lượt, khoảng 1 
 |---|---|---|---|
 | 0. Hướng dẫn gán nhãn, file mẫu, tìm dataset | | ✅ Xong | 12/12 10:13 |
 | 1. Sheet và form | 11:00 | ⬜ Chưa | |
-| 2. Thu thập 150 scam | 14:35 | ⬜ Chưa | |
+| 2. Thu thập 150 scam | 14:35 | 🟡 Đang làm | |
 | 3. Gán lại nhãn dataset | 16:45 | ⬜ Chưa | |
 | 4. Gán chung, kappa | 17:15 | ⬜ Chưa | |
 | 5. Bàn giao cho B | 17:40 | ⬜ Chưa | |
@@ -26,7 +26,7 @@ Ký hiệu: ⬜ Chưa · 🟡 Đang làm · ✅ Xong · ❌ Bỏ (ghi lý do ở
 - [ ] Cột `text` là văn bản thuần tuý
 - [ ] Tạo đủ tab, dropdown, quy tắc tô đỏ
 - [ ] Chia sẻ Sheet riêng cho B
-- [ ] Gửi form cho bạn bè
+- [x] ~~Gửi form cho bạn bè~~ Bỏ, không đủ thời gian
 - [ ] Nhập thử 1 tin
 
 ## Bước 2. Thu thập
@@ -42,11 +42,11 @@ Ký hiệu: ⬜ Chưa · 🟡 Đang làm · ✅ Xong · ❌ Bỏ (ghi lý do ở
 
 | Loại | Hiện có | Tối thiểu | Đủ |
 |---|---:|---:|---:|
-| `fake_job` | 0 | 25 | 40 |
-| `borrow_money` | 0 | 25 | 40 |
-| `impersonation_authority` | 0 | 20 | 35 |
-| `phishing_account` | 0 | 20 | 35 |
-| Loại khác | 0 | – | – |
+| `fake_job` | 16 | 25 | 40 |
+| `borrow_money` | 10 | 25 | 40 |
+| `impersonation_authority` | 8 | 20 | 35 |
+| `phishing_account` | 4 | 20 | 35 |
+| Loại khác | 39 | – | – |
 
 Đếm nhanh trong Sheet: `=COUNTIFS(scam_A!D:D,"fake_job",scam_A!K:K,0)`
 
@@ -89,3 +89,6 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 |---|---|
 | 12/12 10:13 | Xong hướng dẫn gán nhãn và file mẫu. Tìm được dataset 2.991 SMS, CC BY 4.0 |
 | 12/12 10:35 | Đã mở thử bài báo và trang ngân hàng: hầu như không có tin nguyên văn, nên ưu tiên điện thoại và ảnh chụp |
+| 12/12 10:55 | Bỏ form, lấy từ web: 77 tin scam từ 40 trang báo và cảnh báo, một phần chép từ ảnh. Trong đó 22 tin cần xem lại |
+| 12/12 10:55 | Dataset còn sót số tài khoản và tên người. Đã che dãy số dài, **tên người vẫn phải kiểm tra tay** trước khi đưa lên git |
+| 12/12 10:55 | Thiếu chat đời thường: cần xuất thêm từ Zalo/Messenger của nhóm |
