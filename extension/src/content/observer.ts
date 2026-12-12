@@ -7,6 +7,7 @@ interface ObserverHooks {
   isActive(): boolean;
   includeOwn(): boolean;
   onMessages(msgs: NormalizedMessage[]): void;
+  onPreview?(latest: NormalizedMessage): void;
 }
 
 export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContext, hooks: ObserverHooks): void {
@@ -14,19 +15,39 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryId: number | undefined;
   const pending = new Set<HTMLElement>();
+  const previewPending = new Set<HTMLElement>();
 
   const flush = () => {
     const els = [...pending];
     pending.clear();
-    if (!hooks.isActive()) return;
-    const msgs: NormalizedMessage[] = [];
-    for (const el of els) {
-      if (el.dataset.scamshieldChecked) continue;
-      el.dataset.scamshieldChecked = '1';
-      const m = adapter.parse(el);
-      if (m && (m.isIncoming || hooks.includeOwn())) msgs.push(m);
+    const previewEls = [...previewPending];
+    previewPending.clear();
+
+    if (hooks.isActive()) {
+      const msgs: NormalizedMessage[] = [];
+      for (const el of els) {
+        if (el.dataset.scamshieldChecked) continue;
+        el.dataset.scamshieldChecked = '1';
+        const m = adapter.parse(el);
+        if (m && (m.isIncoming || hooks.includeOwn())) msgs.push(m);
+      }
+      if (msgs.length) hooks.onMessages(msgs);
     }
-    if (msgs.length) hooks.onMessages(msgs);
+
+    if (hooks.onPreview && previewEls.length) {
+      let fallbackLatest: NormalizedMessage | null = null;
+      for (let i = previewEls.length - 1; i >= 0; i--) {
+        const m = adapter.parse(previewEls[i]!);
+        if (!m) continue;
+        if (!fallbackLatest) fallbackLatest = m;
+        if (m.isIncoming || hooks.includeOwn()) {
+          hooks.onPreview(m);
+          fallbackLatest = null;
+          break;
+        }
+      }
+      if (fallbackLatest) hooks.onPreview(fallbackLatest);
+    }
   };
 
   const schedule = () => {
@@ -34,25 +55,52 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
     timer = setTimeout(flush, DEBOUNCE_MS);
   };
 
+  const queueForPreview = (c: HTMLElement, added: Node[]) => {
+    let found = false;
+    for (const n of added) {
+      adapter.findMessageElements(n).forEach((el) => {
+        pending.add(el);
+        previewPending.add(el);
+        found = true;
+      });
+    }
+    // Ảnh/đính kèm thường được nạp trễ bên trong bong bóng tin nhắn có sẵn → lấy tin cuối trong container
+    if (!found) {
+      const last = adapter.findMessageElements(c).at(-1);
+      if (last) previewPending.add(last);
+    }
+  };
+
   const attach = () => {
     observer?.disconnect();
     if (retryId) clearInterval(retryId);
     let tries = 0;
-    retryId = ctx.setInterval(() => {
+    const tryAttach = (): boolean => {
       const c = adapter.getMessageContainer();
       if (!c) {
-        if (++tries >= CONTAINER_MAX_RETRIES) clearInterval(retryId);
-        return;
+        if (++tries >= CONTAINER_MAX_RETRIES && retryId) clearInterval(retryId);
+        return false;
       }
-      clearInterval(retryId);
-      adapter.findMessageElements(c).slice(-INITIAL_SCAN_LIMIT).forEach((el) => pending.add(el));
+      if (retryId) clearInterval(retryId);
+      adapter.findMessageElements(c).slice(-INITIAL_SCAN_LIMIT).forEach((el) => {
+        pending.add(el);
+        previewPending.add(el);
+      });
       schedule();
       observer = new MutationObserver((mutations) => {
-        for (const m of mutations) m.addedNodes.forEach((n) => adapter.findMessageElements(n).forEach((el) => pending.add(el)));
-        if (pending.size) schedule();
+        for (const m of mutations) {
+          if (m.addedNodes.length) queueForPreview(c, [...m.addedNodes]);
+        }
+        if (pending.size || previewPending.size) schedule();
       });
       observer.observe(c, { childList: true, subtree: true });
-    }, CONTAINER_RETRY_MS);
+      return true;
+    };
+    if (!tryAttach()) {
+      retryId = ctx.setInterval(() => {
+        tryAttach();
+      }, CONTAINER_RETRY_MS);
+    }
   };
 
   attach();

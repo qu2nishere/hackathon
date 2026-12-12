@@ -46,9 +46,11 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
   return next;
 }
 
-export function onSettingsChanged(cb: (s: Settings) => void): void {
-  browser.storage.onChanged.addListener((changes, area) => {
+export function onSettingsChanged(cb: (s: Settings) => void): () => void {
+  const listener: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
     const change = changes[KEY];
     if (area === 'local' && change) cb(merge(change.newValue as Partial<Settings>));
-  });
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => browser.storage.onChanged.removeListener(listener);
 }
