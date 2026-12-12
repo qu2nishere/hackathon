@@ -20,19 +20,30 @@ RULES_ONLY_VERSION = "rules-only"
 MIN_OCR_TEXT = 10
 
 
+def _has_dangerous_link(links: list[str], res: Resources) -> bool:
+    return any(u.risk_level == "dangerous" for u in res.url_checker.scan(links))
+
+
+def _has_unofficial_link(links: list[str], res: Resources) -> bool:
+    """A bank name next to the bank's own link is not a sign of impersonation."""
+    return any("WHITELISTED" not in u.flags for u in res.url_checker.scan(links))
+
+
 async def _analyze_image(
     idx: int, img: Image.Image, res: Resources
 ) -> tuple[ImageAnalysis, list[RuleHit], list[str]]:
     qr_payloads = await run_in_threadpool(decode_qr, img)
-    ocr_text = await res.ocr.read(img)
+    qr_urls = [p for p in qr_payloads if p.lower().startswith(("http://", "https://"))]
+    blocked = _has_dangerous_link(qr_urls, res)
+    ocr_text = "" if blocked else await res.ocr.read(img)
+    ocr_links = extract_links(ocr_text)
+    blocked = blocked or _has_dangerous_link(ocr_links, res)
     prob = 0.0
     hits: list[RuleHit] = []
-    if res.classifier.ready and len(ocr_text) >= MIN_OCR_TEXT:
+    if not blocked and res.classifier.ready and len(ocr_text) >= MIN_OCR_TEXT:
         prob = (await run_in_threadpool(res.classifier.predict, ocr_text)).scam_probability
-    ocr_links = extract_links(ocr_text)
     if ocr_text:
-        hits = evaluate_rules(ocr_text, has_links=bool(ocr_links))
-    qr_urls = [p for p in qr_payloads if p.lower().startswith(("http://", "https://"))]
+        hits = evaluate_rules(ocr_text, has_links=_has_unofficial_link(ocr_links, res))
     if qr_urls:
         hits.append(RuleHit("IMAGE_QR_LINK", "Ảnh chứa mã QR dẫn tới một đường link", 0.1))
     if any(is_bank_transfer_qr(p) for p in qr_payloads):
@@ -55,13 +66,20 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     async def text_task():
         return await run_in_threadpool(res.classifier.predict, text) if text and model_ready else None
 
-    text_result, url_results, *image_results = await asyncio.gather(
-        text_task(),
-        res.url_checker.check_many(links),
-        *(_analyze_image(i, img, res) for i, img in enumerate(images)),
-    )
+    # Layer 1: link scan. An obviously fake link settles the message, so the model and OCR are skipped.
+    scanned = res.url_checker.scan(links)
+    link_blocked = any(u.risk_level == "dangerous" for u in scanned)
+    if link_blocked:
+        text_result, url_results, image_results = None, scanned, []
+    else:
+        # Layer 2: the model runs together with the slow link checks (redirects, WHOIS, Safe Browsing)
+        text_result, url_results, *image_results = await asyncio.gather(
+            text_task(),
+            res.url_checker.check_many(links),
+            *(_analyze_image(i, img, res) for i, img in enumerate(images)),
+        )
 
-    rule_hits = evaluate_rules(text, has_links=bool(links)) if text else []
+    rule_hits = evaluate_rules(text, has_links=_has_unofficial_link(links, res)) if text else []
     image_analyses: list[ImageAnalysis] = []
     qr_urls: list[str] = []
     for analysis, hits, urls in image_results:
@@ -79,7 +97,8 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     log.info(json.dumps({
         "request_id": request_id, "platform": req.platform, "has_text": bool(text),
         "n_links": len(links), "n_images": len(images), "risk_level": fused.risk_level,
-        "risk_score": fused.risk_score, "domains": sorted({u.domain for u in url_results}),
+        "link_blocked": link_blocked, "risk_score": fused.risk_score,
+        "domains": sorted({u.domain for u in url_results}),
         "model_version": model_version, "processing_ms": ms,
     }))
 

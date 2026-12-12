@@ -260,7 +260,7 @@ Hackathon2026/
 │   │   │   ├── rules.py         # Luật dấu hiệu phía server
 │   │   │   └── fusion.py        # Tổng hợp điểm + lý do
 │   │   ├── data/
-│   │   │   ├── brand_domains.json   # Tên miền chính thức của ngân hàng, ví…
+│   │   │   ├── ten_mien_tin_nhiem.csv # Tên miền chính thức, web phổ biến, tên thương hiệu
 │   │   │   ├── blacklist_domains.txt
 │   │   │   └── shorteners.txt
 │   │   └── utils/
@@ -573,7 +573,7 @@ Ràng buộc:
 | `other_scam` | Lừa đảo khác |
 
 **Mã `reasons.code` chuẩn:**
-`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_TYPOSQUAT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
+`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
 
 ### 7.2. `POST /v1/analyze/url` (P1, tiện cho test)
 Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis, …] }`.
@@ -620,7 +620,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 1. Đọc cấu hình từ `.env` (mục 8.9).
 2. Tải `model.onnx` + tokenizer từ Hugging Face Hub (`HF_MODEL_REPO`) vào `server/models/` nếu chưa có; nạp vào ONNX Runtime session.
 3. Nạp OCR: CRAFT + VietOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
-4. Nạp danh sách `brand_domains.json`, `blacklist_domains.txt`, `shorteners.txt`.
+4. Nạp danh sách `ten_mien_tin_nhiem.csv`, `blacklist_domains.txt`, `shorteners.txt`.
 5. `GET /health` chỉ trả `model_loaded: true` khi bước 2 xong.
 
 ### 8.2. Pipeline `/v1/analyze`
@@ -636,6 +636,7 @@ input
                  ▼
             fusion ─► risk_score, risk_level, category, reasons, advice
 ```
+- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Các link còn lại, kể cả link chính thức, vẫn đi qua model.
 - **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
 - Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.
@@ -685,38 +686,25 @@ Với mỗi URL, tính các cờ:
 |---|---|---|
 | `BLACKLISTED` | Tên miền có trong `blacklist_domains.txt` (nguồn: chongluadao.vn, PhishTank, danh sách nhóm tự thu thập) | 1.0 (đủ để `dangerous`) |
 | `SAFE_BROWSING` | Google Safe Browsing v4 `threatMatches:find` trả về kết quả | 1.0 |
-| `TYPOSQUAT:<brand>` | Tên miền chứa / gần giống (rapidfuzz ratio ≥ 80) tên thương hiệu trong `brand_domains.json` nhưng **không** thuộc tên miền chính thức | 0.5 |
+| `HOMOGRAPH:<brand>` | Dùng ký tự giống chữ Latin (Cyrillic, Greek, có dấu) để viết tên thương hiệu | 1.0 |
+| `TYPOSQUAT:<brand>` | Tên miền chứa hoặc gần giống (sai 1 ký tự) tên thương hiệu trong `ten_mien_tin_nhiem.csv` nhưng **không** thuộc tên miền chính thức. Thương hiệu ở cột `thuong_hieu_yeu` phải kèm đuôi lạ, từ dụ hoặc số thay chữ | 0.7 |
+| `BRAND_HINT:<brand>` | Có tên ở cột `thuong_hieu_yeu` nhưng không có dấu hiệu khác, ví dụ `airbnb.fr` | 0.35 |
 | `PUNYCODE` | Host chứa `xn--` | 0.4 |
-| `IP_HOST` | Host là địa chỉ IP | 0.4 |
+| `IP_HOST` | Host là địa chỉ IP công khai | 0.4 |
 | `SHORTENER` | Thuộc `shorteners.txt` (bit.ly, tinyurl.com, cutt.ly, shorturl.at, t.ly…) → **mở theo redirect** (HEAD/GET, tối đa 5 bước, timeout 3s, không chạy JS) rồi kiểm tra URL cuối | 0.1 + kết quả URL cuối |
-| `SUSPICIOUS_TLD` | TLD ∈ {xyz, top, click, icu, vip, cc, tk, ml, ga, cf, gq, buzz, shop, online, site, live} | 0.15 |
+| `SUSPICIOUS_TLD` | TLD ∈ {xyz, top, click, icu, vip, cc, tk, ml, ga, cf, gq, buzz, shop, online, site, live, rest, fun, monster, cfd, lat, sbs, cyou, bond} | 0.15 |
 | `NEW_DOMAIN` | WHOIS: tuổi tên miền < 30 ngày (cache kết quả 24h; bỏ qua nếu WHOIS lỗi) | 0.25 |
 | `APK_DOWNLOAD` | Đường dẫn kết thúc `.apk` / `.exe` / `.scr` | 0.5 |
 | `NO_HTTPS` | Scheme `http` | 0.05 |
 | `MANY_SUBDOMAINS` | ≥ 4 cấp subdomain hoặc chứa từ khoá `login`, `verify`, `secure`, `update`, `xac-minh`, `dang-nhap` | 0.15 |
-| `WHITELISTED` | Tên miền chính thức đã biết (google.com, facebook.com, các ngân hàng trong `brand_domains.json`…) | đặt điểm = 0, bỏ qua các cờ khác trừ `BLACKLISTED`/`SAFE_BROWSING` |
+| `OPEN_PLATFORM` | Trang chính thức nhưng ai cũng đăng bài được (`t.me`, `facebook.com`, `google.com`…) | 0, chỉ xét thêm `BLACKLISTED` và `APK_DOWNLOAD` |
+| `WHITELISTED` | Tên miền chính thức trong `ten_mien_tin_nhiem.csv` hoặc đuôi `.gov.vn` | đặt điểm = 0, bỏ qua các cờ khác trừ `BLACKLISTED`/`SAFE_BROWSING` |
 
 `url_score = min(1.0, tổng điểm)`. Mức: `< 0.3 safe`, `0.3–0.6 suspicious`, `≥ 0.6 dangerous`.
 
 **An toàn khi mở link rút gọn:** chỉ request tới host công khai (chặn IP private/localhost để tránh SSRF), không gửi cookie, User-Agent trung tính, giới hạn kích thước phản hồi 1 MB.
 
-`brand_domains.json` mẫu:
-```json
-{
-  "vietcombank": ["vietcombank.com.vn"],
-  "bidv": ["bidv.com.vn"],
-  "techcombank": ["techcombank.com", "techcombank.com.vn"],
-  "mbbank": ["mbbank.com.vn"],
-  "momo": ["momo.vn"],
-  "zalopay": ["zalopay.vn"],
-  "shopee": ["shopee.vn"],
-  "lazada": ["lazada.vn"],
-  "facebook": ["facebook.com", "fb.com", "messenger.com"],
-  "zalo": ["zalo.me", "zalo.vn"],
-  "dichvucong": ["dichvucong.gov.vn"]
-}
-```
-(Bổ sung đầy đủ các ngân hàng lớn khi triển khai.)
+`ten_mien_tin_nhiem.csv`: cách dùng từng cột ghi ở `document/link_filter.md` mục 2.
 
 ### 8.8. Tổng hợp điểm (`fusion.py`)
 ```
@@ -727,7 +715,7 @@ p_rules  = min(1.0, tổng điểm luật)
 
 risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 - 0.5*p_rules)
 ```
-- Quy tắc ghi đè: có cờ `BLACKLISTED` hoặc `SAFE_BROWSING` → `risk_score = max(risk_score, 0.95)`.
+- Quy tắc ghi đè: có link mức `dangerous` → `risk_score = max(risk_score, 0.95)`.
 - Ngưỡng mức: `< 0.40 safe`, `0.40–0.74 suspicious`, `≥ 0.75 dangerous`. **Các ngưỡng/trọng số phải được tinh chỉnh lại trên tập validation** và ghi lại trong `MODEL_CARD.md`.
 - `category`: ưu tiên category của text model nếu `category_confidence ≥ 0.5`; nếu không, lấy theo luật mạnh nhất; nếu chỉ có link xấu → `phishing_account`.
 - `reasons`: sắp xếp theo `weight` giảm dần, tối đa 5. `advice` chọn theo `category`.

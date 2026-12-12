@@ -1,6 +1,0 @@
-# Tên miền phổ biến, an toàn — mỗi dòng một tên miền đã đăng ký (không có www)
-google.com
-youtube.com
-gov.vn
-wikipedia.org
-github.com
