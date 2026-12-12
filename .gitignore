@@ -66,3 +66,4 @@ training/data/**/*.parquet
 training/data/gpt/
 training/data/gemini/
 training/data/real/
+training/data/banner/

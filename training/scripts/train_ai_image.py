@@ -3,6 +3,8 @@
 Steps (each cached, re-runnable):
   extract  -> CLIP features for every split / degradation mode (training/outputs/ai_image/feats)
   train    -> probe + threshold + evaluation report (report.md, report.json, head.json)
+  modern   -> ChatGPT/Gemini vs real photos (report_modern.*, head.json)
+  banner   -> ad banners on top of the photo sets (report_banner.*, head_combined.json)
   export   -> single ONNX (CLIP vision + L2 norm + folded scaler/probe -> p_ai) into server/models
 
 Usage:
@@ -61,13 +63,28 @@ def rows_of(rows: list[dict], split: str) -> list[dict]:
 MODERN_SETS = {"modern_gpt": ("gpt", "ChatGPT", 0.0, 1), "modern_gemini": ("gemini", "Gemini", 0.12, 1),
                "modern_real": ("real", "RealVN", 0.0, 0)}
 FAKE_SETS = ("modern_gpt", "modern_gemini")
+# Ad banners (training/data/banner/<folder>/<category>_<nn>.<ext>), same layout as the photo sets.
+BANNER_SETS = {"banner_gpt": ("banner/gpt", "ChatGPT banner", 0.0, 1),
+               "banner_gemini": ("banner/gemini", "Gemini banner", 0.12, 1),
+               "banner_real": ("banner/real", "Real banner", 0.0, 0)}
+BANNER_FAKE = ("banner_gpt", "banner_gemini")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 
-def load_modern_rows() -> list[dict]:
+def read_crop_top(folder: Path) -> dict[str, float]:
+    """Optional <folder>/_crop.tsv (file<TAB>fraction): crop the top of images carrying a caption/label overlay."""
+    path = folder / "_crop.tsv"
+    if not path.exists():
+        return {}
+    pairs = (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()[1:] if line.strip())
+    return {name: float(frac) for name, frac in pairs}
+
+
+def load_modern_rows(sets: dict | None = None) -> list[dict]:
     rows = []
-    for split, (folder, gen, crop, label) in MODERN_SETS.items():
+    for split, (folder, gen, crop, label) in (sets or MODERN_SETS).items():
         seen: dict[str, int] = {}
+        crop_top = read_crop_top(DATA / folder)
         for f in sorted((DATA / folder).glob("*")):
             if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES:
                 cat = f.name.split("_")[0]
@@ -75,16 +92,16 @@ def load_modern_rows() -> list[dict]:
                 # half: alternate within each category -> 50/50 train/test split for real photos
                 rows.append({"path": f"{folder}/{f.name}", "root": "data", "label": label, "generator": gen,
                              "category": cat, "split": split, "crop_bottom": crop,
-                             "half": "a" if seen[cat] % 2 else "b"})
+                             "crop_top": crop_top.get(f.name, 0.0), "half": "a" if seen[cat] % 2 else "b"})
     return rows
 
 
 def open_row(row: dict) -> Image.Image:
     base = DATA if row.get("root") == "data" else AI_IMAGES
     img = load_rgb(base / row["path"])
-    crop = row.get("crop_bottom", 0.0)
-    if crop:
-        img = img.crop((0, 0, img.width, round(img.height * (1 - crop))))
+    crop, top = row.get("crop_bottom", 0.0), row.get("crop_top", 0.0)
+    if crop or top:
+        img = img.crop((0, round(img.height * top), img.width, round(img.height * (1 - crop))))
     return img
 
 
@@ -447,6 +464,170 @@ class AiImageDetector(torch.nn.Module):
         return torch.sigmoid(self.linear(f)).squeeze(-1)
 
 
+BANNER_REPEATS = (0, 1, 2)  # fold shuffles: metrics at a 5% FPR threshold swing a lot with a single split
+TARGET_FPR_BANNER = 0.05
+
+
+def cmd_banner(args) -> None:
+    """Ad banners (ChatGPT/Gemini vs real Vietnamese banners) on top of the photo model.
+
+    1. The photo model (GenImage + photo sets, deployed head.json threshold) applied to banners as-is.
+    2. Cross-tool: + the other tool's banners + real banners half a -> tested on half b (AUC is the main number).
+    3. Combined model (GenImage + photos + banners): K-fold out-of-fold scores repeated over fold shuffles; one
+       threshold keeping false positives <= 5% on real photos AND real banners. Saved to head_combined.json.
+    """
+    sets = {**MODERN_SETS, **BANNER_SETS}
+    base, rows = load_manifest(), load_modern_rows(sets)
+    jobs = [(sp, "chat", sd) for sp in sets for sd in MODERN_SEEDS] + [(sp, "clean", 0) for sp in sets]
+    todo = [j for j in jobs if not feat_path(args.backbone, *j).exists()]
+    if todo:
+        model = load_clip(args.backbone, args.device)
+        for sp, mode, sd in todo:
+            extract(args, model, rows, sp, mode, sd)
+    ys = {s: np.array([r["label"] for r in rows_of(base, s)]) for s in ("train", "val", "test")}
+    F = {(s, m, sd): np.load(feat_path(args.backbone, s, m, sd)) for s, m, sd in FEATURE_JOBS + jobs}
+    xtr = np.concatenate([F["train", "chat", 0], F["train", "chat", 1]])
+    ytr = np.concatenate([ys["train"], ys["train"]])
+    xva, yva = F["val", "chat", 0], ys["val"]
+    meta = {sp: rows_of(rows, sp) for sp in sets}
+    n = {sp: len(meta[sp]) for sp in sets}
+    real_of = {"modern_gpt": "modern_real", "modern_gemini": "modern_real",
+               "banner_gpt": "banner_real", "banner_gemini": "banner_real"}
+
+    def fit(masks: dict[str, np.ndarray]):
+        xs, yl, ws = [xtr], [ytr], [np.ones(len(ytr))]
+        for sp, mask in masks.items():
+            for sd in MODERN_SEEDS:
+                x = F[sp, "chat", sd][mask]
+                xs.append(x); yl.append(np.full(len(x), sets[sp][3])); ws.append(np.full(len(x), MODERN_WEIGHT))
+        clf, c, _ = fit_probe(np.concatenate(xs), np.concatenate(yl), xva, yva, np.concatenate(ws))
+        return clf, c, threshold_at_fpr(yva, clf.predict_proba(xva)[:, 1])
+
+    def score(clf, sp: str, mask: np.ndarray | None = None) -> np.ndarray:
+        x = F[sp, "chat", 0]
+        return clf.predict_proba(x if mask is None else x[mask])[:, 1]
+
+    def auc(p_fake, p_real) -> float:
+        return float(roc_auc_score(np.r_[np.zeros(len(p_real)), np.ones(len(p_fake))], np.r_[p_real, p_fake]))
+
+    def every(names) -> dict[str, np.ndarray]:
+        return {sp: np.ones(n[sp], dtype=bool) for sp in names}
+
+    rep: dict = {"n": n, "photo_model": {}, "cross_tool": {}}
+
+    # 1. photo model as deployed
+    thr_photo_deployed = json.loads((AI_OUT / "head.json").read_text(encoding="utf-8"))["threshold"]
+    clf_p, _, _ = fit(every(MODERN_SETS))
+    p_rb = score(clf_p, "banner_real")
+    for sp in BANNER_FAKE:
+        p = score(clf_p, sp)
+        rep["photo_model"][sets[sp][1]] = {"auc": auc(p, p_rb), "threshold": thr_photo_deployed,
+                                           **confusion(p, p_rb, thr_photo_deployed)}
+
+    # 2. cross-tool on banners (threshold chosen on the test half itself -> optimistic; read AUC first)
+    half = np.array([r["half"] for r in meta["banner_real"]])
+    for sp in BANNER_FAKE:
+        other = next(s for s in BANNER_FAKE if s != sp)
+        clf, _, _ = fit({**every(MODERN_SETS), **every([other]), "banner_real": half == "a"})
+        p, pr = score(clf, sp), score(clf, "banner_real", half == "b")
+        rep["cross_tool"][sets[sp][1]] = {"auc": auc(p, pr),
+                                          **confusion(p, pr, threshold_for_real_fpr(pr, TARGET_FPR_BANNER))}
+
+    # 3. combined model, repeated K-fold OOF (+ the same folds without banners, to see what banners cost photos)
+    oof = {r: {sp: np.zeros(n[sp]) for sp in sets} for r in BANNER_REPEATS}
+    oof_p = {r: {sp: np.zeros(n[sp]) for sp in MODERN_SETS} for r in BANNER_REPEATS}
+    for r in BANNER_REPEATS:
+        rng = np.random.default_rng(r)
+        fold = {sp: rng.permutation(np.arange(n[sp]) % CV_FOLDS) for sp in sets}
+        for k in range(CV_FOLDS):
+            clf, _, _ = fit({sp: fold[sp] != k for sp in sets})
+            clf_po, _, _ = fit({sp: fold[sp] != k for sp in MODERN_SETS})
+            for sp in sets:
+                m = fold[sp] == k
+                oof[r][sp][m] = score(clf, sp, m)
+                if sp in MODERN_SETS:
+                    oof_p[r][sp][m] = score(clf_po, sp, m)
+
+    def pooled(o, sp):
+        return np.concatenate([o[r][sp] for r in BANNER_REPEATS])
+
+    clf_all, c_all, thr_gen = fit(every(sets))
+    thr_vn = threshold_for_real_fpr(pooled(oof, "modern_real"), TARGET_FPR_VN)
+    thr_bn = threshold_for_real_fpr(pooled(oof, "banner_real"), TARGET_FPR_BANNER)
+    thr_final = max(thr_gen, thr_vn, thr_bn)
+    thr_po = max(thr_gen, threshold_for_real_fpr(pooled(oof_p, "modern_real"), TARGET_FPR_VN))
+
+    def summarize(o, fakes, thr) -> dict:
+        out = {}
+        for sp in fakes:
+            per = [{"auc": auc(o[r][sp], o[r][real_of[sp]]), **confusion(o[r][sp], o[r][real_of[sp]], thr)}
+                   for r in BANNER_REPEATS]
+            out[sets[sp][1]] = {k: (float(np.mean([p[k] for p in per])), float(np.std([p[k] for p in per])))
+                                for k in ("auc", "tpr", "fpr_realvn", "precision", "f1")}
+        return out
+
+    rb_cat = np.array([r["category"] for r in meta["banner_real"]])
+    rep["combined"] = {
+        "C": c_all, "threshold_genimage_val": thr_gen, "threshold_photos": thr_vn, "threshold_banners": thr_bn,
+        "threshold": thr_final, "repeats": len(BANNER_REPEATS), "cv_folds": CV_FOLDS,
+        "metrics": summarize(oof, list(real_of), thr_final),
+        "photo_only_same_folds": {"threshold": thr_po, "metrics": summarize(oof_p, FAKE_SETS, thr_po)},
+        "genimage_test": metrics(ys["test"], clf_all.predict_proba(F["test", "chat", 0])[:, 1], thr_final),
+        "fp_by_cat_real_banners": {c: f"{int((oof[0]['banner_real'][rb_cat == c] >= thr_final).sum())}/"
+                                      f"{int((rb_cat == c).sum())}" for c in sorted(set(rb_cat))},
+        "top_real_banners": sorted(((meta["banner_real"][i]["path"], round(float(pooled(oof, "banner_real")
+                                     .reshape(len(BANNER_REPEATS), -1).mean(0)[i]), 3))
+                                    for i in range(n["banner_real"])), key=lambda t: -t[1])[:10],
+    }
+    save_head(clf_all, thr_final, c_all, args.backbone, AI_OUT / "head_combined.json")
+    (AI_OUT / "report_banner.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+    (AI_OUT / "report_banner.md").write_text(render_banner(rep), encoding="utf-8")
+    print(render_banner(rep))
+
+
+def render_banner(r: dict) -> str:
+    def pct(x):
+        return f"{x:.0%}"
+
+    lines = ["# Ad banners: ChatGPT/Gemini vs real Vietnamese banners", "",
+             "Sizes: " + ", ".join(f"{k}={v}" for k, v in r["n"].items()), "",
+             "## 1. Photo model (deployed, no banners in training) applied to banners", "",
+             "| Tool | AUC | Threshold | Recall | FPR real banners | Precision | F1 |", "|---|---|---|---|---|---|---|"]
+    for tool, m in r["photo_model"].items():
+        lines.append(f"| {tool} | {m['auc']:.3f} | {m['threshold']:.3f} | {pct(m['tpr'])} | {pct(m['fpr_realvn'])} "
+                     f"| {m['precision']:.2f} | {m['f1']:.2f} |")
+    lines += ["", "## 2. Cross-tool: trained with the other tool's banners + half of the real banners", "",
+              "Threshold picked on the test half itself (FPR <= 5%): optimistic, read AUC first.", "",
+              "| Test tool | AUC | Recall | FPR real banners | Precision | F1 |", "|---|---|---|---|---|---|"]
+    for tool, m in r["cross_tool"].items():
+        lines.append(f"| {tool} | {m['auc']:.3f} | {pct(m['tpr'])} | {pct(m['fpr_realvn'])} | {m['precision']:.2f} "
+                     f"| {m['f1']:.2f} |")
+    c = r["combined"]
+    lines += ["", "## 3. Combined model (GenImage + photos + banners)", "",
+              (f"C={c['C']}; thresholds: GenImage val {c['threshold_genimage_val']:.3f}, real photos "
+               f"{c['threshold_photos']:.3f}, real banners {c['threshold_banners']:.3f} -> **final "
+               f"{c['threshold']:.3f}**. {c['cv_folds']}-fold out-of-fold x {c['repeats']} fold shuffles "
+               "(mean ± std)."),
+              "", "| Set | AUC | Recall | FPR on matching real set | Precision | F1 |", "|---|---|---|---|---|---|"]
+
+    def row(name, m):
+        return (f"| {name} | {m['auc'][0]:.3f} ± {m['auc'][1]:.3f} | {pct(m['tpr'][0])} ± {pct(m['tpr'][1])} | "
+                f"{pct(m['fpr_realvn'][0])} | {m['precision'][0]:.2f} | {m['f1'][0]:.2f} ± {m['f1'][1]:.2f} |")
+
+    lines += [row(k, m) for k, m in c["metrics"].items()]
+    po = c["photo_only_same_folds"]
+    lines += ["", f"Same folds, photo-only model (no banners), threshold {po['threshold']:.3f}:", "",
+              "| Set | AUC | Recall | FPR real photos | Precision | F1 |", "|---|---|---|---|---|---|"]
+    lines += [row(k, m) for k, m in po["metrics"].items()]
+    g = c["genimage_test"]
+    lines += ["", f"GenImage test at final threshold: AUC={g['auc']:.3f}, TPR={g['tpr']:.3f}, FPR={g['fpr']:.3f}", "",
+              "Real banners flagged per category (shuffle 0): "
+              + ", ".join(f"{k} {v}" for k, v in c["fp_by_cat_real_banners"].items()), "",
+              "Most AI-looking real banners (mean OOF p_ai): "
+              + ", ".join(f"{p.split('/')[-1]} {s}" for p, s in c["top_real_banners"]), ""]
+    return "\n".join(lines)
+
+
 def cmd_export(args) -> None:
     import onnxruntime as ort
     from onnxruntime.quantization import QuantType, quantize_dynamic
@@ -492,7 +673,7 @@ def _degraded(row: dict, i: int) -> Image.Image:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["extract", "train", "modern", "export", "all"])
+    ap.add_argument("cmd", choices=["extract", "train", "modern", "banner", "export", "all"])
     ap.add_argument("--backbone", default=str(LOCAL_CLIP) if LOCAL_CLIP.exists() else "openai/clip-vit-base-patch16",
                     help="HF hub id or local dir (see convert_openai_clip.py)")
     ap.add_argument("--batch", type=int, default=64)
@@ -508,6 +689,8 @@ def main() -> None:
         cmd_train(args)
     if args.cmd == "modern":
         cmd_modern(args)
+    if args.cmd == "banner":
+        cmd_banner(args)
     if args.cmd in ("export", "all"):
         cmd_export(args)
 
