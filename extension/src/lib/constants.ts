@@ -4,8 +4,9 @@ export const CLIENT_API_KEY: string = import.meta.env.WXT_API_KEY ?? 'dev-key-12
 
 export const PLATFORM_MATCHES = [
   'https://chat.zalo.me/*',
-  'https://www.facebook.com/*',
-  'https://www.messenger.com/*',
+  'https://*.facebook.com/*',
+  'https://messenger.com/*',
+  'https://*.messenger.com/*',
   'https://web.telegram.org/*',
   'https://discord.com/*',
 ];
