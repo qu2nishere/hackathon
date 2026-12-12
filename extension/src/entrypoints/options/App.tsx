@@ -44,7 +44,7 @@ export default function App() {
                 ✓
               </span>
               <span>
-                Chỉ đọc tin nhắn <strong>người khác gửi cho bạn</strong> trên các trang trò chuyện đã bật.
+                Mặc định chỉ đọc tin nhắn <strong>người khác gửi cho bạn</strong> trên các trang trò chuyện đã bật.
               </span>
             </li>
             <li className="flex items-start gap-3">
@@ -92,8 +92,8 @@ export default function App() {
             />
             <span>
               {s.consentGiven
-                ? 'Bạn đã đồng ý chính sách quyền riêng tư và bật bảo vệ'
-                : 'Tôi đã đọc và đồng ý bật bảo vệ ScamShield'}
+                ? 'Bạn đã đồng ý chính sách quyền riêng tư'
+                : 'Tôi đồng ý chính sách quyền riêng tư. Tôi sẽ bật bảo vệ trong bảng ScamShield.'}
             </span>
           </label>
         </div>
@@ -118,20 +118,8 @@ export default function App() {
               onChange={(v) => void update({ analyzeImages: v })}
             />
             <Toggle
-              label="Hiện nhãn xanh cho tin an toàn"
-              hint="Mặc định ẩn để khung trò chuyện gọn gàng."
-              checked={s.showSafeBadge}
-              onChange={(v) => void update({ showSafeBadge: v })}
-            />
-            <Toggle
-              label="Quét cả tin nhắn của tôi"
-              hint="Hữu ích khi tự kiểm thử cảnh báo."
-              checked={s.scanOwnMessages}
-              onChange={(v) => void update({ scanOwnMessages: v })}
-            />
-            <Toggle
               label="Gửi kèm nội dung khi bấm Báo sai"
-              hint="Giúp đội ngũ cải thiện độ chính xác mô hình."
+              hint="Máy chủ sẽ lưu nội dung tin cùng phản hồi để cải thiện mô hình."
               checked={s.feedbackIncludeText}
               onChange={(v) => void update({ feedbackIncludeText: v })}
             />
@@ -147,7 +135,6 @@ export default function App() {
               onChange={(e) => {
                 const next = e.target.value.trim();
                 setServerDraft(next);
-                if (isValidServerUrl(next)) void update({ serverUrl: next });
               }}
             />
             {!serverUrlValid && (
@@ -156,6 +143,14 @@ export default function App() {
               </span>
             )}
           </label>
+          <button
+            type="button"
+            className="ui-pill-btn disabled:opacity-60"
+            disabled={!serverUrlValid || serverDraft === s.serverUrl}
+            onClick={() => void update({ serverUrl: serverDraft })}
+          >
+            {serverDraft === s.serverUrl ? 'Đã lưu địa chỉ' : 'Lưu địa chỉ máy chủ'}
+          </button>
         </fieldset>
       </section>
 

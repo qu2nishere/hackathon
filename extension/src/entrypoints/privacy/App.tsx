@@ -1,3 +1,4 @@
+import { INITIAL_SCAN_LIMIT } from '@/lib/constants';
 import { useEffect, useState } from 'react';
 import { PangolinMascot } from '@/components/PangolinMascot';
 import { getSettings, saveSettings, type Settings } from '@/lib/settings';
@@ -36,9 +37,9 @@ export default function App() {
         </div>
         <div className="space-y-3 p-6 leading-relaxed text-forest-ink">
           <p>
-            <strong>Lọc sơ bộ ngay trên thiết bị:</strong> Ở chế độ mặc định, tiện ích tự kiểm tra dấu hiệu nghi
-            ngờ trực tiếp trên trình duyệt. Chỉ những tin có dấu hiệu đáng ngờ, có đường link hoặc có hình ảnh mới
-            được gửi lên máy chủ để phân tích sâu hơn.
+            Khi bật bảo vệ, <strong>mọi tin nhắn người khác gửi cho bạn trên các trang đã bật</strong> sẽ được
+            gửi lên máy chủ ScamShield để phân tích. Khi mở cuộc trò chuyện, tiện ích chỉ kiểm tra tối đa {INITIAL_SCAN_LIMIT} tin
+            gần nhất. Bạn có thể tắt gửi ảnh trong Cài đặt.
           </p>
           <p>
             <strong>Không lưu trữ nội dung tin nhắn:</strong> Máy chủ chỉ xử lý trong bộ nhớ tạm để trả về mức độ
@@ -81,7 +82,7 @@ export default function App() {
                 ✓
               </span>
               <span>
-                Bộ nhớ đệm trên trình duyệt chỉ lưu mã băm (hash) của phiên hiện tại và tự xóa khi đóng trình duyệt.
+                Bộ nhớ đệm trên trình duyệt lưu mã băm và kết quả cảnh báo rút gọn trong phiên và tự xóa khi đóng trình duyệt.
               </span>
             </li>
             <li className="flex items-start gap-3">
@@ -90,7 +91,7 @@ export default function App() {
               </span>
               <span>
                 Khi bạn bấm <em>Báo sai</em>, nội dung tin nhắn chỉ được gửi kèm nếu bạn chủ động bật tùy chọn đó
-                trong phần Cài đặt.
+                trong phần Cài đặt. Khi đó, máy chủ lưu nội dung cùng phản hồi để cải thiện mô hình.
               </span>
             </li>
             <li className="flex items-start gap-3">

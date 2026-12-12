@@ -1,17 +1,17 @@
-import { type ClipboardEvent, useCallback, useEffect, useState } from 'react';
+import { type ClipboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { PLATFORM_LIST, PlatformIcon } from '@/components/PlatformIcons';
 import { encodeImageBlob } from '@/content/extract/images';
-import { CATEGORY_LABEL, CLIENT_VERSION, MAX_IMAGES, MAX_LINKS, MAX_TEXT_LENGTH } from '@/lib/constants';
+import { CATEGORY_LABEL, MAX_IMAGES, MAX_TEXT_LENGTH } from '@/lib/constants';
 import type {
   AnalyzeReply,
   ContentMessage,
   ExtMessage,
-  InjectDemoReply,
   LatestMessageReply,
   LiveMessageUpdate,
 } from '@/lib/messages';
-import type { Settings } from '@/lib/settings';
-import type { AnalyzeRequest, AnalyzeResponse, ImagePayload, Platform } from '@/lib/types';
+import { buildPayload } from '@/lib/payload';
+import { canScan, type Settings } from '@/lib/settings';
+import type { AnalyzeResponse, ImagePayload, Platform } from '@/lib/types';
 
 interface MessageCheckPageProps {
   settings: Settings;
@@ -41,30 +41,23 @@ const LEVEL_META = {
   },
 } as const;
 
-/** Trang 2: tự động nhận diện nền tảng, tự nạp tin nhắn + ảnh mới nhất từ khung chat đang mở và cho phép gửi kiểm tra. */
+/** Trang 2: tự động nhận diện nền tảng, nạp mọi tin nhắn + ảnh từ vạch xanh trở xuống trong khung chat đang mở và cho phép gửi kiểm tra. */
 export function MessageCheckPage({ settings, onRequireConsent, onChecked }: MessageCheckPageProps) {
   const [detectedPlatform, setDetectedPlatform] = useState<Platform | null>(null);
   const [hasDetectedMessage, setHasDetectedMessage] = useState(false);
+  const [collectedCount, setCollectedCount] = useState(0);
+  const [allUnticked, setAllUnticked] = useState(false);
   const [text, setText] = useState('');
   const [links, setLinks] = useState<string[]>([]);
   const [images, setImages] = useState<ImagePayload[]>([]);
+  // Chat message each image / link came from ('' for images pasted by hand), so ✕ can untick it on the page.
+  const [imageIds, setImageIds] = useState<string[]>([]);
+  const [linkIds, setLinkIds] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
-  const [injectingDemo, setInjectingDemo] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const applyIncoming = useCallback(
-    (data: { platform: Platform; text: string; links: string[]; images: ImagePayload[] }) => {
-      setDetectedPlatform(data.platform);
-      setHasDetectedMessage(true);
-      setText(data.text);
-      setLinks(data.links);
-      setImages(data.images);
-      setResult(null);
-      setErrorMsg(null);
-    },
-    [],
-  );
+  const revision = useRef(0);
 
   const sendTabAction = useCallback(async <T,>(action: ContentMessage): Promise<T | undefined> => {
     return (await browser.runtime.sendMessage({
@@ -74,25 +67,24 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
   }, []);
 
   const loadLatestFromTab = useCallback(async () => {
-    try {
-      const reply = await sendTabAction<LatestMessageReply>({ type: 'GET_LATEST_MESSAGE' });
-
-      if (reply?.ok) {
-        setDetectedPlatform(reply.platform);
-        if (reply.hasMessage) {
-          applyIncoming(reply);
-        } else {
-          setHasDetectedMessage(false);
-        }
-      } else {
-        setDetectedPlatform(null);
-        setHasDetectedMessage(false);
-      }
-    } catch {
-      setDetectedPlatform(null);
-      setHasDetectedMessage(false);
-    }
-  }, [applyIncoming, sendTabAction]);
+    const id = ++revision.current;
+    const reply = await sendTabAction<LatestMessageReply>({ type: 'GET_LATEST_MESSAGE' }).catch(() => undefined);
+    if (id !== revision.current) return;
+    const chat = reply?.ok && canScan(settings, reply.platform) ? reply : null;
+    const message = chat?.hasMessage ? chat : null;
+    setDetectedPlatform(chat?.platform ?? null);
+    setHasDetectedMessage(!!message);
+    setCollectedCount(message?.count ?? 0);
+    setAllUnticked(Boolean(chat && !chat.hasMessage && chat.total));
+    setText(message?.text ?? '');
+    setLinks(message?.links ?? []);
+    setLinkIds(Object.fromEntries((message?.links ?? []).map((u, i) => [u, message?.linkIds?.[i] ?? ''])));
+    const loadedImages = settings.analyzeImages ? message?.images ?? [] : [];
+    setImages(loadedImages);
+    setImageIds(loadedImages.map((_, i) => message?.imageIds?.[i] ?? ''));
+    setResult(null);
+    setErrorMsg(null);
+  }, [settings, sendTabAction]);
 
   // Tự động nạp khi mở trang, khi chuyển tab và khi có tin nhắn/ảnh mới xuất hiện trong khung chat
   useEffect(() => {
@@ -100,10 +92,10 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
 
     const onRuntimeMessage = (
       msg: LiveMessageUpdate,
-      sender: { tab?: { active?: boolean } },
+      sender: { id?: string; tab?: { active?: boolean } },
     ) => {
-      if (msg?.type === 'LATEST_MESSAGE_UPDATED' && sender.tab?.active !== false) {
-        applyIncoming(msg);
+      if (msg?.type === 'LATEST_MESSAGE_UPDATED' && sender.id === browser.runtime.id && sender.tab?.active && canScan(settings, msg.platform)) {
+        void loadLatestFromTab();
       }
     };
     const onTabActivated = () => void loadLatestFromTab();
@@ -115,14 +107,16 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
     browser.tabs?.onActivated?.addListener(onTabActivated);
     browser.tabs?.onUpdated?.addListener(onTabUpdated);
     return () => {
+      revision.current++;
       browser.runtime.onMessage.removeListener(onRuntimeMessage);
       browser.tabs?.onActivated?.removeListener(onTabActivated);
       browser.tabs?.onUpdated?.removeListener(onTabUpdated);
     };
-  }, [applyIncoming, loadLatestFromTab]);
+  }, [settings, loadLatestFromTab]);
 
   // Cho phép dán ảnh trực tiếp bằng Ctrl+V nếu người dùng muốn kiểm tra ảnh thủ công
   const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!settings.analyzeImages) return;
     const items = [...(e.clipboardData?.items ?? [])].filter((it) => it.type.startsWith('image/'));
     if (!items.length) return;
     const added: ImagePayload[] = [];
@@ -135,63 +129,52 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
     }
     if (added.length) {
       setImages((prev) => [...prev, ...added].slice(0, MAX_IMAGES));
+      setImageIds((prev) => [...prev, ...added.map(() => '')].slice(0, MAX_IMAGES));
       setResult(null);
     }
   };
 
-  const removeLink = (target: string) => setLinks((prev) => prev.filter((u) => u !== target));
-  const removeImage = (index: number) => setImages((prev) => prev.filter((_, i) => i !== index));
-
-  const handleInjectDemoFromDom = async () => {
-    setInjectingDemo(true);
-    setErrorMsg(null);
-    try {
-      const reply = await sendTabAction<InjectDemoReply>({ type: 'INJECT_DEMO_DOM' });
-      if (!reply?.ok) {
-        setErrorMsg(
-          reply?.reason ??
-            'Hãy mở 1 cuộc trò chuyện trên Messenger, Zalo, Telegram hoặc Discord rồi thử lại.',
-        );
-      } else {
-        await loadLatestFromTab();
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(`Chưa kết nối được với tab chat (${msg}).`);
-    } finally {
-      setInjectingDemo(false);
-    }
+  /** Untick the source message on the chat page; the page then tells the panel to reload. */
+  const untickOnPage = (id: string | undefined) => {
+    if (id) void sendTabAction({ type: 'SET_MESSAGE_INCLUDED', id, included: false }).catch(() => undefined);
+  };
+  const removeLink = (target: string) => {
+    revision.current++;
+    setResult(null);
+    setLinks((prev) => prev.filter((u) => u !== target));
+    untickOnPage(linkIds[target]);
+  };
+  const removeImage = (index: number) => {
+    revision.current++;
+    setResult(null);
+    setImages((prev) => prev.filter((_, i) => i !== index));
+    setImageIds((prev) => prev.filter((_, i) => i !== index));
+    untickOnPage(imageIds[index]);
   };
 
-  const trimmedText = text.trim();
-  const hasContent = Boolean(trimmedText || links.length || images.length);
+  const platform = detectedPlatform ?? PLATFORM_LIST.find(p => settings.platforms[p.key])?.key;
+  const hasContent = Boolean(platform && (text.trim() || links.length || (settings.analyzeImages && images.length)));
 
   const handleSend = async () => {
     if (!settings.consentGiven) {
       onRequireConsent();
       return;
     }
-    if (!hasContent || sending) return;
+    if (!platform || !canScan(settings, platform) || !hasContent || sending) return;
+    const id = revision.current;
 
     setSending(true);
     setErrorMsg(null);
     setResult(null);
     try {
-      const payload: AnalyzeRequest = {
-        platform: detectedPlatform ?? 'zalo',
-        text: trimmedText.slice(0, MAX_TEXT_LENGTH),
-        links: links.slice(0, MAX_LINKS),
-        images: settings.analyzeImages ? images.slice(0, MAX_IMAGES) : [],
-        lang: 'vi',
-        client: {
-          version: CLIENT_VERSION,
-        },
-      };
+      const payload = buildPayload({ platform, text, links, images: settings.analyzeImages ? images : [] });
+      if (!payload) return;
       const reply = (await browser.runtime.sendMessage({
         type: 'ANALYZE',
         payload,
       } satisfies ExtMessage)) as AnalyzeReply | undefined;
 
+      if (id !== revision.current) return;
       if (!reply?.ok) {
         setErrorMsg('Hiện chưa kết nối được với hệ thống phân tích. Vui lòng thử lại sau.');
         return;
@@ -222,8 +205,15 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
               <span className="truncate font-semibold">
                 {hasDetectedMessage
                   ? `Tự động nạp từ ${PLATFORM_NAME[detectedPlatform]}`
-                  : `Đã kết nối ${PLATFORM_NAME[detectedPlatform]} — mở 1 đoạn chat`}
+                  : allUnticked
+                    ? 'Chưa chọn tin nào — tick vòng tròn xanh cạnh tin'
+                    : `Đã kết nối ${PLATFORM_NAME[detectedPlatform]} — mở 1 đoạn chat`}
               </span>
+              {hasDetectedMessage && (
+                <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-bold">
+                  {collectedCount || 1} tin
+                </span>
+              )}
             </>
           ) : (
             <span className="leading-snug">
@@ -252,11 +242,12 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
           </div>
           <textarea
             id="preview-text"
-            rows={4}
+            rows={6}
             maxLength={MAX_TEXT_LENGTH}
             value={text}
             onPaste={(e) => void handlePaste(e)}
             onChange={(e) => {
+              revision.current++;
               setText(e.target.value);
               setResult(null);
             }}
@@ -337,7 +328,7 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
         </p>
       </section>
 
-      {/* Nút gửi kiểm tra + nút đổ thử 1 tin mẫu trực tiếp từ DOM */}
+      {/* Nút gửi kiểm tra */}
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -348,14 +339,6 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
           {sending ? 'Đang gửi kiểm tra…' : 'Gửi kiểm tra'}
         </button>
 
-        <button
-          type="button"
-          disabled={injectingDemo}
-          onClick={() => void handleInjectDemoFromDom()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-forest-line bg-white px-4 py-2 text-[12.5px] font-semibold text-forest-deep shadow-soft transition-colors hover:bg-forest-mint/60 disabled:opacity-50"
-        >
-          {injectingDemo ? 'Đang chèn vào DOM…' : 'Đổ thử 1 tin mẫu từ DOM'}
-        </button>
       </div>
 
       {/* Thông báo lỗi thân thiện */}

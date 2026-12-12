@@ -1,5 +1,5 @@
 pandas>=2.2
-scikit-learn==1.5.*       # PHẢI trùng với server/requirements.txt
+scikit-learn==1.8.*       # PHẢI trùng với server/requirements.txt (baseline.joblib)
 joblib>=1.4
 pyvi>=0.1.1
 torch>=2.2                # Kaggle có sẵn

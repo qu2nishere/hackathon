@@ -1,7 +1,7 @@
 import { cleanText, collect, collectImages, buildMessage } from './utils';
 import type { PlatformAdapter } from './types';
 
-// VERIFY: kiểm tra trên discord.com — ngày: ____ — người: ____
+// Synthetic fixture checked 2026-12-12. VERIFY against a live account.
 const SELECTORS = {
   container: 'ol[data-list-id="chat-messages"]',
   message: 'li[id^="chat-messages-"]',
@@ -12,11 +12,8 @@ const SELECTORS = {
   removeFromContent: ['[class*="timestamp"]', '[class*="edited"]'],
 };
 
-let selfNameCache: string | null = null;
 function selfName(): string | null {
-  if (selfNameCache) return selfNameCache;
-  selfNameCache = document.querySelector(SELECTORS.selfName)?.textContent?.trim() || null;
-  return selfNameCache;
+  return document.querySelector(SELECTORS.selfName)?.textContent?.trim() || null;
 }
 
 /** Tin liên tiếp của cùng người không có header tên → đi ngược lên tìm tên gần nhất. */
@@ -37,8 +34,9 @@ export const discordAdapter: PlatformAdapter = {
   parse(el) {
     const text = cleanText(el.querySelector(SELECTORS.content), SELECTORS.removeFromContent);
     const me = selfName();
-    const isIncoming = !me || authorOf(el) !== me; // không xác định được thì coi là tin đến
+    const author = authorOf(el);
+    // Unknown direction requires the same explicit opt-in as outgoing messages.
+    const isIncoming = Boolean(me && author && author !== me);
     return buildMessage('discord', el, el.id, text, isIncoming, collectImages(el, SELECTORS.image));
   },
-  getBadgeAnchor: (el) => el.querySelector<HTMLElement>(SELECTORS.content) ?? el,
 };

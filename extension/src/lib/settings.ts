@@ -8,8 +8,6 @@ export interface Settings {
   platforms: Record<Platform, boolean>;
   serverUrl: string;
   analyzeImages: boolean;
-  showSafeBadge: boolean;
-  scanOwnMessages: boolean;
   feedbackIncludeText: boolean;
 }
 
@@ -19,8 +17,6 @@ export const DEFAULT_SETTINGS: Settings = {
   platforms: { zalo: true, messenger: true, telegram: true, discord: true },
   serverUrl: DEFAULT_SERVER_URL,
   analyzeImages: true,
-  showSafeBadge: false,
-  scanOwnMessages: false,
   feedbackIncludeText: false,
 };
 
@@ -34,6 +30,8 @@ function merge(stored: Partial<Settings> | undefined): Settings {
     next.consentGiven = false;
     next.enabled = false;
   }
+  // Removed option: own messages are never collected.
+  Reflect.deleteProperty(next, 'scanOwnMessages');
   return {
     ...next,
     platforms: { ...DEFAULT_SETTINGS.platforms, ...(stored?.platforms ?? {}) },

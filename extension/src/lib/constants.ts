@@ -13,7 +13,7 @@ export const PLATFORM_MATCHES = [
 
 // Observer
 export const DEBOUNCE_MS = 300;
-export const INITIAL_SCAN_LIMIT = 20;
+export const INITIAL_SCAN_LIMIT = 50;
 export const CONTAINER_RETRY_MS = 1000;
 export const CONTAINER_MAX_RETRIES = 30;
 

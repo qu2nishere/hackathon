@@ -22,6 +22,7 @@ MIN_ACCURACY = 0.9
 def real_client():
     models = SERVER / "models"
     settings = Settings(network_checks=False, ocr_enabled=False, client_api_keys="", hf_model_repo="",
+                        hf_auto_update_minutes=0,
                         model_dir=str(models), baseline_path=str(models / "baseline.joblib"))
     classifier = TextClassifier.load(settings)
     if not classifier.ready:

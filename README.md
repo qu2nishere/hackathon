@@ -14,10 +14,10 @@ kết quả. Server chuẩn hoá chữ chống lách, tự trích link, chạy l
 
 ## Chạy nhanh
 ```bash
-# Server
-cd server && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt && cp .env.example .env
-uvicorn app.main:app --reload --port 8000        # Swagger: http://localhost:8000/docs
+# Server — một lệnh: tạo .venv, cài thư viện, tạo .env, tải model từ Hugging Face, chạy server
+run/run_server.sh                                # Windows: run\run_server.bat
+#   --no-pull: không tải lại model | --setup: chỉ cài, không chạy | Swagger: http://localhost:8000/docs
+# (test/lint thêm: pip install -r requirements-dev.txt)
 
 # Extension
 cd extension && npm install && npm run dev       # WXT tự mở Chrome có nạp extension

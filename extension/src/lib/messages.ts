@@ -1,7 +1,7 @@
 import type { AnalyzeRequest, AnalyzeResponse, FeedbackRequest, HealthResponse, ImagePayload, Platform } from './types';
 
 export type ExtMessage =
-  | { type: 'ANALYZE'; payload: AnalyzeRequest; own?: boolean }
+  | { type: 'ANALYZE'; payload: AnalyzeRequest }
   | { type: 'FEEDBACK'; payload: FeedbackRequest }
   | { type: 'HEALTH' }
   | { type: 'FETCH_IMAGE'; url: string; platform: Platform }
@@ -9,22 +9,26 @@ export type ExtMessage =
 
 export type ContentMessage =
   | { type: 'GET_LATEST_MESSAGE' }
-  | { type: 'INJECT_DEMO_DOM' };
-
-export type InjectDemoReply =
-  | { ok: true; platform: Platform }
-  | { ok: false; reason: string };
+  /** Tick / untick a collected message on the chat page (same as its green circle). */
+  | { type: 'SET_MESSAGE_INCLUDED'; id: string; included: boolean };
 
 export type LiveMessageUpdate = {
   type: 'LATEST_MESSAGE_UPDATED';
   platform: Platform;
-  text: string;
-  links: string[];
-  images: ImagePayload[];
 };
 
 export type LatestMessageReply =
-  | { ok: true; platform: Platform; hasMessage: boolean; text: string; links: string[]; images: ImagePayload[] }
+  | {
+      ok: true; platform: Platform; hasMessage: boolean;
+      text: string; links: string[]; images: ImagePayload[];
+      /** Number of ticked messages collected from the green line down. */
+      count?: number;
+      /** All messages below the line, including unticked ones. */
+      total?: number;
+      /** Id of the chat message each image / link came from, in the same order as `images` / `links`. */
+      imageIds?: string[];
+      linkIds?: string[];
+    }
   | { ok: false; reason?: string };
 
 export type FetchImageReply = { ok: true; image: ImagePayload } | { ok: false };

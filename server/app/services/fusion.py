@@ -42,6 +42,8 @@ SAFE_ADVICE = "Chưa phát hiện dấu hiệu lừa đảo. Vẫn nên cẩn tr
 URL_REASON = {
     "BLACKLISTED": ("URL_BLACKLISTED", "Tên miền '{d}' nằm trong danh sách lừa đảo đã biết"),
     "SAFE_BROWSING": ("URL_SAFE_BROWSING", "Google Safe Browsing cảnh báo '{d}' là trang độc hại"),
+    "HOMOGRAPH": ("URL_HOMOGRAPH", "Tên miền '{d}' dùng ký tự lạ để giả mạo {b}"),
+    "BRAND_HINT": ("URL_BRAND_HINT", "Tên miền '{d}' có tên {b} nhưng không phải trang chính thức đã biết"),
     "TYPOSQUAT": ("URL_TYPOSQUAT", "Tên miền '{d}' giả mạo thương hiệu {b}"),
     "PUNYCODE": ("URL_PUNYCODE", "Tên miền '{d}' dùng ký tự lạ để giả mạo"),
     "IP_HOST": ("URL_IP_HOST", "Link dùng địa chỉ IP thay vì tên miền"),
@@ -95,7 +97,7 @@ def fuse(text: TextResult | None, images: list[ImageAnalysis], urls: list[UrlAna
         * (1 - W_URL * p_url)
         * (1 - w_rules * p_rules)
     )
-    if any(f in ("BLACKLISTED", "SAFE_BROWSING") for u in urls for f in u.flags):
+    if any(u.risk_level == "dangerous" for u in urls):  # a dangerous link decides alone
         score = max(score, 0.95)
     score = round(min(1.0, score), 3)
     level = "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= t_suspicious else "safe"
