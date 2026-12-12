@@ -636,7 +636,7 @@ input
                  ▼
             fusion ─► risk_score, risk_level, category, reasons, advice
 ```
-- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Các link còn lại, kể cả link chính thức, vẫn đi qua model.
+- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Tin có link khác, kể cả link chính thức, vẫn đi qua model; riêng link chính thức (`WHITELISTED`) được cắt khỏi văn bản trước khi đưa vào model.
 - **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
 - Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.

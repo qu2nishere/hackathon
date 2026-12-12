@@ -7,6 +7,7 @@
 """
 
 import re
+from collections.abc import Callable
 from urllib.parse import urlsplit, urlunsplit
 
 import tldextract
@@ -59,6 +60,18 @@ def extract_links(text: str) -> list[str]:
         if len(out) >= MAX_LINKS:
             break
     return out
+
+
+def remove_links(text: str, should_remove: Callable[[str], bool]) -> str:
+    """Cut the links accepted by `should_remove` out of the text; everything else stays as it is."""
+    def replace(m: re.Match[str]) -> str:
+        candidate = m.group(1)
+        url = _to_url(candidate)
+        if url is None or not should_remove(url):
+            return candidate
+        return candidate[len(candidate.rstrip(_TRAILING)):]  # keep the punctuation after the link
+
+    return _URL_RE.sub(replace, normalize_text(text, fold_confusables=False)).strip()
 
 
 def merge_links(client_links: list[str], text: str) -> list[str]:
