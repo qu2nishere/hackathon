@@ -1,9 +1,9 @@
-import { INITIAL_SCAN_LIMIT, MAX_IMAGES } from '@/lib/constants';
+import { INITIAL_SCAN_LIMIT, MAX_IMAGES, MAX_TEXT_LENGTH } from '@/lib/constants';
 import { RESET_HOST_CSS, SCAN_LINE_HOST_CLASS } from './scanStartLine';
 
 /** Why a message cannot be ticked: image limit, message limit (custom mode) or outside the 10 messages under the
  * green line ('window', latest mode). */
-export type MarkLimit = false | 'images' | 'messages' | 'window';
+export type MarkLimit = false | 'images' | 'messages' | 'window' | 'too-long' | 'chars';
 
 const SIZE_PX = 20;
 // White halo (2px) + subtle shadow clearance so neither overflow:hidden nor the next message row slices the circle.
@@ -39,6 +39,12 @@ const CSS = `
 .mark[aria-checked="true"] { border-color: #16a34a; background: #16a34a; color: #ffffff; }
 .mark[aria-checked="true"]:hover:not([data-limited]) { border-color: #15803d; background: #15803d; }
 .mark[data-limited] { border-style: dashed; border-color: #cbd5e1; background: rgba(248, 250, 252, 0.94); cursor: not-allowed; }
+/* Over the character limit: red dashed ring with "!" so the reason is visible at a glance. */
+.mark[data-limit="too-long"], .mark[data-limit="chars"] { position: relative; border-color: #f43f5e; background: #fff1f2; }
+.mark[data-limit="too-long"]::after, .mark[data-limit="chars"]::after {
+  content: "!"; position: absolute; inset: 0; display: grid; place-items: center;
+  font: 800 12px/1 system-ui, sans-serif; color: #e11d48;
+}
 .mark svg { width: 12px; height: 12px; }
 `;
 
@@ -135,11 +141,17 @@ function applyState(button: HTMLButtonElement, checked: boolean, limit: MarkLimi
   const limited = Boolean(limit);
   button.setAttribute('aria-checked', String(checked && !limited));
   button.toggleAttribute('data-limited', limited);
+  if (limit) button.setAttribute('data-limit', limit);
+  else button.removeAttribute('data-limit');
   button.setAttribute('aria-disabled', String(limited));
   const label = limit === 'window'
     ? `Chỉ ${INITIAL_SCAN_LIMIT} tin ngay dưới vạch xanh được kiểm tra. Kéo vạch xanh xuống gần tin này để chọn nó.`
     : limit === 'messages'
     ? `Đã chọn đủ ${INITIAL_SCAN_LIMIT} tin nhắn. Hãy bỏ chọn một tin khác rồi bấm vào đây.`
+    : limit === 'too-long'
+    ? `Tin này dài hơn ${MAX_TEXT_LENGTH} ký tự nên không được đưa vào kiểm tra.`
+    : limit === 'chars'
+    ? `Thêm tin này sẽ vượt ${MAX_TEXT_LENGTH} ký tự. Hãy bỏ chọn một tin khác rồi bấm vào đây.`
     : limit === 'images'
       ? `Đã chọn đủ ${MAX_IMAGES} ảnh. Hãy bỏ chọn một ảnh khác rồi bấm vào đây để chọn ảnh này.`
       : checked

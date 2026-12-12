@@ -1,5 +1,5 @@
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
-import { CONTAINER_MAX_RETRIES, CONTAINER_RETRY_MS, DEBOUNCE_MS, INITIAL_SCAN_LIMIT, MAX_IMAGES } from '@/lib/constants';
+import { CONTAINER_MAX_RETRIES, CONTAINER_RETRY_MS, DEBOUNCE_MS, INITIAL_SCAN_LIMIT, MAX_IMAGES, MAX_TEXT_LENGTH } from '@/lib/constants';
 import type { SelectionMode } from '@/lib/messages';
 import type { NormalizedMessage } from '@/lib/types';
 import type { PlatformAdapter } from './adapters/types';
@@ -35,6 +35,44 @@ export interface ObserverHandle {
   setIncluded(id: string, included: boolean): void;
   /** Same as dropping the green line at viewport Y (in 'latest' mode). */
   moveStartTo(clientY: number): void;
+  /** Messages in scope left unticked because their text is over MAX_TEXT_LENGTH (alone or with the others). */
+  overLimit(): number;
+}
+
+/** Characters a message adds to the checked text (code points, as counted by the payload builder). */
+export function textCost(m: NormalizedMessage): number {
+  return Array.from(m.text.trim()).length;
+}
+
+/** Characters used by these messages once joined with line breaks. */
+export function textUsed(msgs: NormalizedMessage[]): number {
+  let used = 0;
+  for (const m of msgs) {
+    const c = textCost(m);
+    if (c) used += (used ? 1 : 0) + c;
+  }
+  return used;
+}
+
+/** Whether `m` still fits in the text budget next to `used` characters already chosen. */
+export function fitsText(used: number, m: NormalizedMessage, max = MAX_TEXT_LENGTH): boolean {
+  const c = textCost(m);
+  return !c || used + (used ? 1 : 0) + c <= max;
+}
+
+/**
+ * Ids of messages whose text would push the checked text past MAX_TEXT_LENGTH, walking from the line down:
+ * a message longer than the limit on its own never fits; otherwise the first ones that fit are kept.
+ */
+export function textOverflow(msgs: NormalizedMessage[], max = MAX_TEXT_LENGTH): Set<string> {
+  const over = new Set<string>();
+  let used = 0;
+  for (const m of msgs) {
+    const c = textCost(m);
+    if (!fitsText(used, m, max)) over.add(m.id);
+    else if (c) used += (used ? 1 : 0) + c;
+  }
+  return over;
 }
 
 /**
@@ -150,18 +188,24 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
     currentMode === 'custom' ? sortChronologically([...customSelected.values()]) : latestIncluded();
 
   const enforceImageLimit = () => {
+    for (const id of textOverflow(latestIncluded())) excluded.add(id);
     for (const id of imageOverflow(latestIncluded())) excluded.add(id);
   };
 
   const latestLimitOf = (m: NormalizedMessage): MarkLimit => {
     if (!windowIds().has(m.id)) return 'window';
-    return excluded.has(m.id) && photoOnly(m) && latestImagesUsed() >= MAX_IMAGES ? 'images' : false;
+    if (textCost(m) > MAX_TEXT_LENGTH) return 'too-long';
+    if (!excluded.has(m.id)) return false;
+    if (!fitsText(textUsed(latestIncluded()), m)) return 'chars';
+    return photoOnly(m) && latestImagesUsed() >= MAX_IMAGES ? 'images' : false;
   };
   const latestChecked = (id: string) => windowIds().has(id) && !excluded.has(id);
 
   const customLimitOf = (m: NormalizedMessage): MarkLimit => {
     if (customSelected.has(m.id)) return false;
     if (customSelected.size >= INITIAL_SCAN_LIMIT) return 'messages';
+    if (textCost(m) > MAX_TEXT_LENGTH) return 'too-long';
+    if (!fitsText(textUsed([...customSelected.values()]), m)) return 'chars';
     if (photoOnly(m) && customImagesUsed() >= MAX_IMAGES) return 'images';
     return false;
   };
@@ -537,5 +581,11 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
       if (store.has(id) && excluded.has(id) === included) toggle(id);
     },
     moveStartTo: (y) => moveStartTo(y),
+    overLimit: () => {
+      const isText = (l: MarkLimit) => l === 'too-long' || l === 'chars';
+      if (currentMode === 'custom') return [...customPool.values()].filter((m) => isText(customLimitOf(m))).length;
+      const win = windowIds();
+      return [...store.values()].filter((e) => win.has(e.msg.id) && isText(latestLimitOf(e.msg))).length;
+    },
   };
 }

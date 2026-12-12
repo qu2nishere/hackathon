@@ -40,6 +40,8 @@ export type LatestMessageReply =
       /** Number of ticked messages collected from the green line down. */
       count?: number;
       textTruncated?: boolean;
+      /** Messages left unticked because their text goes over MAX_TEXT_LENGTH. */
+      overLimit?: number;
       /** All messages below the line, including unticked ones. */
       total?: number;
       /** Id of the chat message each image / link came from, in the same order as `images` / `links`. */

@@ -88,13 +88,14 @@ export default defineContentScript({
         return {
           ok: true, hasMessage: true, platform, selectionMode, conversationId, text, links, images,
           count: data.count, total: handle?.total(), imageIds: data.imageIds, linkIds: data.linkIds,
-          textTruncated: data.textTruncated,
+          textTruncated: data.textTruncated, overLimit: handle?.overLimit(),
         };
       }
       if (activeAdapter === adapter && handle?.total()) {
         return {
           ok: true, platform: adapter.platform, selectionMode, conversationId,
           hasMessage: false, text: '', links: [], images: [], count: 0, total: handle.total(),
+          overLimit: handle.overLimit(),
         };
       }
       return {

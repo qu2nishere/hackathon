@@ -124,11 +124,13 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
     expect(input.value).toBe(value);
     expect(host.querySelector('[data-testid="text-counter"]')?.textContent).toBe('500/500');
     expect(host.textContent).not.toContain('500 ký tự cuối');
+    expect(host.textContent).toContain('Nội dung vượt quá 500 ký tự'); // the paste went over: warn right away
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'xin chào');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(host.querySelector('[data-testid="text-counter"]')?.textContent).toBe('8/500'); // always shown
+    expect(host.textContent).not.toContain('Nội dung vượt quá');
   });
 
   it('khóa nút tê tê khi chưa đồng ý -> tick đồng ý -> bật bảo vệ -> tự nạp tin từ DOM Messenger -> gửi kiểm tra ra cảnh báo Nguy hiểm và góp ý được', async () => {

@@ -113,6 +113,10 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlat
   const [allUnticked, setAllUnticked] = useState(false);
   const [text, setText] = useState('');
   const [textTruncated, setTextTruncated] = useState(false);
+  /** Chat messages left unticked because they go over MAX_TEXT_LENGTH. */
+  const [overLimit, setOverLimit] = useState(0);
+  /** The pasted / typed text was longer than MAX_TEXT_LENGTH and got cut. */
+  const [inputCut, setInputCut] = useState(false);
   const textLength = Array.from(text).length;
   const [links, setLinks] = useState<string[]>([]);
   const [images, setImages] = useState<ImagePayload[]>([]);
@@ -169,6 +173,8 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlat
       setAllUnticked(Boolean(chat && !chat.hasMessage && chat.total));
       setText(message?.text ?? '');
       setTextTruncated(Boolean(message?.textTruncated));
+      setOverLimit(chat?.overLimit ?? 0);
+      setInputCut(false);
       setLinks(message?.links ?? []);
       setLinkIds(Object.fromEntries((message?.links ?? []).map((u, i) => [u, message?.linkIds?.[i] ?? ''])));
       const loadedImages = settings.analyzeImages ? message?.images ?? [] : [];
@@ -298,6 +304,7 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlat
     revision.current++;
     setText('');
     setTextTruncated(false);
+    setInputCut(false);
     setLinks([]);
     setImages([]);
     setImageIds([]);
@@ -467,7 +474,9 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlat
             onPaste={(e) => void handlePaste(e)}
             onChange={(e) => {
               revision.current++;
-              setText(Array.from(e.target.value).slice(0, MAX_TEXT_LENGTH).join(''));
+              const chars = Array.from(e.target.value);
+              setInputCut(chars.length > MAX_TEXT_LENGTH);
+              setText(chars.slice(0, MAX_TEXT_LENGTH).join(''));
               setTextTruncated(false);
               setResult(null);
               setFeedbackState('idle');
@@ -498,6 +507,18 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked, onPlat
             {textLength}/{MAX_TEXT_LENGTH}
           </span>
           </div>
+
+          {inputCut && (
+            <p role="alert" className="mt-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[12px] font-semibold leading-snug text-rose-700">
+              Nội dung vượt quá {MAX_TEXT_LENGTH} ký tự — phần sau ký tự thứ {MAX_TEXT_LENGTH} đã bị cắt bỏ.
+            </p>
+          )}
+
+          {overLimit > 0 && (
+            <p role="alert" className="mt-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[12px] font-semibold leading-snug text-rose-700">
+              {overLimit} tin vượt quá {MAX_TEXT_LENGTH} ký tự nên không được chọn kiểm tra (vòng tròn đỏ có dấu “!” trên khung chat).
+            </p>
+          )}
 
           {textTruncated && (
             <p className="mt-1.5 text-[11.5px] leading-snug text-forest-muted">
