@@ -62,3 +62,6 @@ training/data/**/*.png
 training/data/**/*.webp
 training/data/**/*.parquet
 *.pt
+training/data/gpt/
+training/data/gemini/
+training/data/real/

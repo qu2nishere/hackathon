@@ -32,6 +32,7 @@ from ai_image_common import (
     chat_degrade,
     clip_preprocess,
     fixed_jpeg,
+    load_rgb,
 )
 from PIL import Image
 from sklearn.linear_model import LogisticRegression
@@ -55,6 +56,38 @@ def rows_of(rows: list[dict], split: str) -> list[dict]:
     return [r for r in rows if r["split"] == split]
 
 
+# Hand-collected sets (training/data/<folder>/<category>_<nn>_<desc>.<ext>): modern generators + matching real photos.
+# crop_bottom removes Gemini's visible sparkle watermark (~150 px from the bottom-right corner).
+MODERN_SETS = {"modern_gpt": ("gpt", "ChatGPT", 0.0, 1), "modern_gemini": ("gemini", "Gemini", 0.12, 1),
+               "modern_real": ("real", "RealVN", 0.0, 0)}
+FAKE_SETS = ("modern_gpt", "modern_gemini")
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def load_modern_rows() -> list[dict]:
+    rows = []
+    for split, (folder, gen, crop, label) in MODERN_SETS.items():
+        seen: dict[str, int] = {}
+        for f in sorted((DATA / folder).glob("*")):
+            if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES:
+                cat = f.name.split("_")[0]
+                seen[cat] = seen.get(cat, 0) + 1
+                # half: alternate within each category -> 50/50 train/test split for real photos
+                rows.append({"path": f"{folder}/{f.name}", "root": "data", "label": label, "generator": gen,
+                             "category": cat, "split": split, "crop_bottom": crop,
+                             "half": "a" if seen[cat] % 2 else "b"})
+    return rows
+
+
+def open_row(row: dict) -> Image.Image:
+    base = DATA if row.get("root") == "data" else AI_IMAGES
+    img = load_rgb(base / row["path"])
+    crop = row.get("crop_bottom", 0.0)
+    if crop:
+        img = img.crop((0, 0, img.width, round(img.height * (1 - crop))))
+    return img
+
+
 class ImageSet(torch.utils.data.Dataset):
     """mode: 'chat' (random chat_degrade, seeded per item), 'clean', or 'q<N>' (fixed JPEG quality)."""
 
@@ -65,8 +98,7 @@ class ImageSet(torch.utils.data.Dataset):
         return len(self.rows)
 
     def __getitem__(self, i: int) -> torch.Tensor:
-        with Image.open(AI_IMAGES / self.rows[i]["path"]) as im:
-            img = im.convert("RGB")
+        img = open_row(self.rows[i])
         if self.mode == "chat":
             img = chat_degrade(img, random.Random(self.seed * 1_000_003 + i))
         elif self.mode.startswith("q"):
@@ -129,11 +161,11 @@ def cmd_extract(args) -> None:
 
 
 # ---------------------------------------------------------------- train / eval
-def fit_probe(xtr, ytr, xva, yva) -> tuple[Pipeline, float, float]:
+def fit_probe(xtr, ytr, xva, yva, sample_weight=None) -> tuple[Pipeline, float, float]:
     best = None
     for c in C_GRID:
         clf = make_pipeline(StandardScaler(), LogisticRegression(C=c, max_iter=5000, class_weight="balanced"))
-        clf.fit(xtr, ytr)
+        clf.fit(xtr, ytr, logisticregression__sample_weight=sample_weight)
         auc = roc_auc_score(yva, clf.predict_proba(xva)[:, 1])
         if best is None or auc > best[2]:
             best = (clf, c, auc)
@@ -205,12 +237,168 @@ def cmd_train(args) -> None:
     AI_OUT.mkdir(parents=True, exist_ok=True)
     (AI_OUT / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     (AI_OUT / "report.md").write_text(render_report(report), encoding="utf-8")
+    save_head(clf, thr, c, args.backbone, AI_OUT / "head_genimage.json")
+    save_head(clf, thr, c, args.backbone, AI_OUT / "head.json")
+    print(render_report(report))
+
+
+def save_head(clf: Pipeline, thr: float, c: float, backbone: str, path: Path) -> None:
     scaler, lr = clf.named_steps["standardscaler"], clf.named_steps["logisticregression"]
-    head = {"backbone": args.backbone, "threshold": thr, "C": c,
+    head = {"backbone": backbone, "threshold": thr, "C": c,
             "mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
             "coef": lr.coef_[0].tolist(), "intercept": float(lr.intercept_[0])}
-    (AI_OUT / "head.json").write_text(json.dumps(head), encoding="utf-8")
-    print(render_report(report))
+    path.write_text(json.dumps(head), encoding="utf-8")
+
+
+MODERN_SEEDS = (0, 1, 2, 3)
+MODERN_WEIGHT = 3.0  # few hand-collected images: upweight so they are not drowned by GenImage
+CV_FOLDS = 5
+TARGET_FPR_VN = 0.05  # false-positive budget on Vietnamese real photos for the deployed threshold
+
+
+def cmd_modern(args) -> None:
+    """Modern generators (ChatGPT/Gemini) vs matching real photos (RealVN).
+
+    RealVN is split 50/50 per category (half a = train, half b = test) so false positives are measured on real
+    photos with the same subjects as the AI images. Fake sets are evaluated cross-tool.
+    """
+    base, modern = load_manifest(), load_modern_rows()
+    jobs = [(sp, "chat", sd) for sp in MODERN_SETS for sd in MODERN_SEEDS] + [(sp, "clean", 0) for sp in MODERN_SETS]
+    todo = [j for j in jobs if not feat_path(args.backbone, *j).exists()]
+    if todo:
+        model = load_clip(args.backbone, args.device)
+        for sp, mode, sd in todo:
+            extract(args, model, modern, sp, mode, sd)
+    ys = {s: np.array([r["label"] for r in rows_of(base, s)]) for s in ("train", "val", "test")}
+    F = {(s, m, sd): np.load(feat_path(args.backbone, s, m, sd)) for s, m, sd in FEATURE_JOBS + jobs}
+    xtr = np.concatenate([F["train", "chat", 0], F["train", "chat", 1]])
+    ytr = np.concatenate([ys["train"], ys["train"]])
+    xva, yva = F["val", "chat", 0], ys["val"]
+    gen_real_test = F["test", "chat", 0][ys["test"] == 0]
+    meta = {sp: rows_of(modern, sp) for sp in MODERN_SETS}
+    cat = {sp: np.array([r["category"] for r in meta[sp]]) for sp in MODERN_SETS}
+    half = np.array([r["half"] for r in meta["modern_real"]])
+    real_train, real_test = half == "a", half == "b"
+
+    n_rows = {sp: len(meta[sp]) for sp in MODERN_SETS}
+
+    def fit_masks(masks: dict[str, np.ndarray]):
+        """GenImage train + the selected rows of each hand-collected set (all augmentation seeds, upweighted)."""
+        xs, yl, ws = [xtr], [ytr], [np.ones(len(ytr))]
+        for sp, mask in masks.items():
+            label = MODERN_SETS[sp][3]
+            for sd in MODERN_SEEDS:
+                x = F[sp, "chat", sd][mask]
+                xs.append(x); yl.append(np.full(len(x), label)); ws.append(np.full(len(x), MODERN_WEIGHT))
+        clf, c, _ = fit_probe(np.concatenate(xs), np.concatenate(yl), xva, yva, np.concatenate(ws))
+        return clf, c, threshold_at_fpr(yva, clf.predict_proba(xva)[:, 1])
+
+    def all_rows(sp: str) -> np.ndarray:
+        return np.ones(n_rows[sp], dtype=bool)
+
+    def evaluate(clf, thr, fake_sp: str) -> dict:
+        def p(sp, mode="chat"):
+            return clf.predict_proba(F[sp, mode, 0])[:, 1]
+        p_fake, p_real = p(fake_sp), p("modern_real")[real_test]
+        p_gen = clf.predict_proba(gen_real_test)[:, 1]
+        y = np.r_[np.zeros(len(p_real)), np.ones(len(p_fake))]
+        rc = cat["modern_real"][real_test]
+        out = {
+            "auc_vs_realvn": float(roc_auc_score(y, np.r_[p_real, p_fake])),
+            "tpr_clean": float((p(fake_sp, "clean") >= thr).mean()),
+            "fpr_genimage": float((p_gen >= thr).mean()),
+            "tpr_by_cat": {c: f"{int((p_fake[cat[fake_sp] == c] >= thr).sum())}/{int((cat[fake_sp] == c).sum())}"
+                           for c in sorted(set(cat[fake_sp]))},
+            "fpr_by_cat": {c: f"{int((p_real[rc == c] >= thr).sum())}/{int((rc == c).sum())}" for c in sorted(set(rc))},
+        }
+        out.update(confusion(p_fake, p_real, thr))
+        return out
+
+    rep: dict = {"n_realvn": {"train": int(real_train.sum()), "test": int(real_test.sum())}, "runs": {}}
+    for test_sp in FAKE_SETS:
+        other = [s for s in FAKE_SETS if s != test_sp]
+        tool = MODERN_SETS[test_sp][1]
+        for name, masks in (("A. GenImage only", {}),
+                            ("B. + other tool (no RealVN)", {sp: all_rows(sp) for sp in other}),
+                            ("C. + other tool + RealVN train half",
+                             {**{sp: all_rows(sp) for sp in other}, "modern_real": real_train})):
+            clf, _, thr = fit_masks(masks)
+            rep["runs"][f"{name} -> {tool}"] = evaluate(clf, thr, test_sp)
+    rep["runs"] = dict(sorted(rep["runs"].items()))
+
+    # Final model + threshold calibrated on Vietnamese real photos via K-fold out-of-fold predictions:
+    # every hand-collected image is scored by a model that did not see it.
+    fold = {sp: np.arange(n_rows[sp]) % CV_FOLDS for sp in MODERN_SETS}
+    oof = {sp: np.zeros(n_rows[sp]) for sp in MODERN_SETS}
+    for k in range(CV_FOLDS):
+        clf_k, _, _ = fit_masks({sp: fold[sp] != k for sp in MODERN_SETS})
+        for sp in MODERN_SETS:
+            oof[sp][fold[sp] == k] = clf_k.predict_proba(F[sp, "chat", 0][fold[sp] == k])[:, 1]
+    clf_all, c_all, thr_gen = fit_masks({sp: all_rows(sp) for sp in MODERN_SETS})
+    thr_vn = threshold_for_real_fpr(oof["modern_real"], TARGET_FPR_VN)
+    thr_final = max(thr_gen, thr_vn)
+    rep["final"] = {
+        "C": c_all, "threshold_genimage_val": thr_gen, "threshold_realvn_oof": thr_vn, "threshold": thr_final,
+        "target_fpr_realvn": TARGET_FPR_VN, "cv_folds": CV_FOLDS,
+        "genimage_test": metrics(ys["test"], clf_all.predict_proba(F["test", "chat", 0])[:, 1], thr_final),
+        "oof": {f"{name} @ {MODERN_SETS[sp][1]}": confusion(oof[sp], oof["modern_real"], t)
+                for sp in FAKE_SETS for name, t in (("GenImage thr", thr_gen), ("final thr", thr_final))},
+    }
+    save_head(clf_all, thr_final, c_all, args.backbone, AI_OUT / "head.json")
+    (AI_OUT / "report_modern.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+    (AI_OUT / "report_modern.md").write_text(render_modern(rep), encoding="utf-8")
+    print(render_modern(rep))
+
+
+def threshold_for_real_fpr(p_real: np.ndarray, target: float) -> float:
+    """Lowest threshold that flags at most floor(target * n) of the real photos (real photos only, no ROC needed)."""
+    desc = np.sort(p_real)[::-1]
+    allowed = int(np.floor(target * len(desc)))
+    if allowed >= len(desc):
+        return 0.0
+    return float(np.nextafter(desc[allowed], np.inf))  # strictly above the (allowed+1)-th highest score
+
+
+def confusion(p_fake: np.ndarray, p_real: np.ndarray, thr: float) -> dict:
+    tp, fn = int((p_fake >= thr).sum()), int((p_fake < thr).sum())
+    fp, tn = int((p_real >= thr).sum()), int((p_real < thr).sum())
+    prec = tp / (tp + fp) if tp + fp else 0.0
+    rec = tp / (tp + fn) if tp + fn else 0.0
+    return {"tp": tp, "fn": fn, "fp": fp, "tn": tn, "tpr": rec, "fpr_realvn": fp / (fp + tn) if fp + tn else 0.0,
+            "precision": prec, "f1": 2 * prec * rec / (prec + rec) if prec + rec else 0.0,
+            "n_fake": tp + fn, "n_realvn": fp + tn}
+
+
+def render_modern(r: dict) -> str:
+    n = r["n_realvn"]
+    lines = ["# Modern generators vs matching real photos", "",
+             f"RealVN real photos: {n['train']} train half / {n['test']} test half. Threshold: FPR<=2% on GenImage val.",
+             "", ("| Config -> test tool | AUC vs RealVN | TPR chat | TPR original | FPR RealVN | Precision | F1 | "
+             "FPR GenImage |"), "|---|---|---|---|---|---|---|---|"]
+    for k, v in r["runs"].items():
+        lines.append(f"| {k} | {_fmt(v['auc_vs_realvn'])} | {_fmt(v['tpr'])} | {_fmt(v['tpr_clean'])} | "
+                     f"{_fmt(v['fpr_realvn'])} | {_fmt(v['precision'])} | {_fmt(v['f1'])} | {_fmt(v['fpr_genimage'])} |")
+    first = next(iter(r["runs"].values()))
+    for key, title in (("tpr_by_cat", "AI images caught per category"),
+                       ("fpr_by_cat", "Real photos falsely flagged per category (RealVN test half)")):
+        cats = list(first[key])
+        lines += ["", f"## {title}", "", "| Config -> test tool | " + " | ".join(cats) + " |",
+                  "|---|" + "---|" * len(cats)]
+        lines += [f"| {k} | " + " | ".join(v[key].get(c, "-") for c in cats) + " |" for k, v in r["runs"].items()]
+    f = r["final"]
+    lines += ["", "## Final model (GenImage + ChatGPT + Gemini + all RealVN)", "",
+              (f"C={f['C']}; threshold GenImage val (FPR<=2%) = {f['threshold_genimage_val']:.3f}; "
+              f"threshold RealVN {f['cv_folds']}-fold OOF (FPR<={f['target_fpr_realvn']:.0%}) = "
+              f"{f['threshold_realvn_oof']:.3f}; **final = {f['threshold']:.3f}**"), "",
+              (f"GenImage test at final threshold: AUC={_fmt(f['genimage_test'].get('auc'))}, "
+              f"TPR={_fmt(f['genimage_test']['tpr'])}, FPR={_fmt(f['genimage_test']['fpr'])}"), "",
+              "Out-of-fold estimate (same tools seen in training):", "",
+              "| Threshold @ tool | TP | FN | FP | TN | Recall | FPR RealVN | Precision | F1 |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for k, v in f["oof"].items():
+        lines.append(f"| {k} | {v['tp']} | {v['fn']} | {v['fp']} | {v['tn']} | {_fmt(v['tpr'])} | "
+                     f"{_fmt(v['fpr_realvn'])} | {_fmt(v['precision'])} | {_fmt(v['f1'])} |")
+    return "\n".join(lines) + "\n"
 
 
 def _fmt(v) -> str:
@@ -297,15 +485,14 @@ def cmd_export(args) -> None:
 
 
 def _degraded(row: dict, i: int) -> Image.Image:
-    with Image.open(AI_IMAGES / row["path"]) as im:
-        return chat_degrade(im.convert("RGB"), random.Random(7_000_003 + i))
+    return chat_degrade(open_row(row), random.Random(7_000_003 + i))
 
 
 # ---------------------------------------------------------------- cli
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["extract", "train", "export", "all"])
+    ap.add_argument("cmd", choices=["extract", "train", "modern", "export", "all"])
     ap.add_argument("--backbone", default=str(LOCAL_CLIP) if LOCAL_CLIP.exists() else "openai/clip-vit-base-patch16",
                     help="HF hub id or local dir (see convert_openai_clip.py)")
     ap.add_argument("--batch", type=int, default=64)
@@ -319,6 +506,8 @@ def main() -> None:
         cmd_extract(args)
     if args.cmd in ("train", "all"):
         cmd_train(args)
+    if args.cmd == "modern":
+        cmd_modern(args)
     if args.cmd in ("export", "all"):
         cmd_export(args)
 

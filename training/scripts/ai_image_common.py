@@ -11,7 +11,7 @@ import random
 
 import numpy as np
 from _paths import DATA, OUTPUTS, SERVER_MODELS
-from PIL import Image
+from PIL import Image, ImageOps
 
 AI_DATA = DATA / "raw" / "ai_image"
 AI_IMAGES = AI_DATA / "images"
@@ -28,6 +28,12 @@ INPUT_SIZE = 224
 # Mirrors extension/src/content/extract/images.ts (document.md 6.8)
 EXT_MAX_EDGE = 1280
 EXT_QUALITIES = (80, 65, 50)
+
+
+def load_rgb(path) -> Image.Image:
+    """Open an image upright (apply EXIF orientation, as browsers do before the extension sees it) and as RGB."""
+    with Image.open(path) as im:
+        return ImageOps.exif_transpose(im).convert("RGB")
 
 
 def _jpeg(img: Image.Image, quality: int) -> Image.Image:
