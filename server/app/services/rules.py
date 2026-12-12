@@ -10,6 +10,7 @@ class RuleHit:
     message: str
     weight: float
     category: str | None = None
+    decisive: bool = False  # enough for "dangerous" on its own when a text model is loaded
 
 
 MONEY = re.compile(r"\d+(?:[.,]\d+)*\s?(?:k|tr|trieu|cu|d|dong|vnd|usd)\b")
@@ -21,6 +22,18 @@ def _has(t: str, words: tuple[str, ...]) -> bool:
 
 OTP = ("otp", "ma xac nhan", "ma xac thuc", "ma pin", "mat khau")
 GIVE = ("gui", "cung cap", "doc", "nhap", "chup", "cho minh", "cho em", "bao lai")
+# "đọc giúp mình mã OTP", "gửi mã xác nhận cho anh": the writer wants the reader's code
+_CODE = r"(?:otp|ma (?:xac nhan|xac thuc|pin))"
+_ME = r"(?:minh|em|anh|chi|co|chu|toi|tao|tui|to|shop|ben (?:em|minh|anh|chi))"
+_ASK = r"(?:doc|gui|chup|bao|cho|nhan lai|cung cap)"
+OTP_ASK = re.compile(
+    rf"(?<!\w){_ASK} (?:lai |giup |ho |dum |qua |cho ){{0,3}}{_ME} (?:\w+ ){{0,4}}?{_CODE}(?!\w)"
+    rf"|(?<!\w){_ASK} (?:\w+ ){{0,4}}?{_CODE} (?:\w+ ){{0,6}}?(?:cho|giup|ho|dum|qua) {_ME}(?!\w)"
+)
+# Safety notices ("không đọc mã OTP cho...") and people sending their own code ("để em gửi mã cho anh")
+OTP_NOT_ASK = re.compile(
+    rf"(?<!\w)(?:khong|dung|chua|cam|tranh|chang|ko|k|hk|(?:de|da|vua|se) (?:{_ME} )?)(?!\w)"
+)
 FEE = ("phi", "coc", "dat coc", "nap", "nop", "dong tien")
 RECEIVE = ("nhan", "rut", "kich hoat", "qua", "giai thuong", "giai ngan", "ho so", "mo khoa")
 TRANSFER = ("chuyen khoan", "ck", "chuyen tien", "so tai khoan", "stk")
@@ -48,16 +61,25 @@ BORROW = ("cho minh muon", "cho em muon", "cho chi muon", "cho anh muon", "vay t
 PAYBACK = ("toi tra", "mai tra", "gui lai", "tra lien", "gap")
 
 
+def _asks_for_otp(t: str) -> bool:
+    for clause in re.split(r"[.!?;,:\n]+", t):
+        clause = re.sub(r"\s+", " ", clause)
+        m = OTP_ASK.search(clause)
+        if m and not OTP_NOT_ASK.search(clause[:m.start()] + " "):
+            return True
+    return False
+
+
 def evaluate_rules(text: str, has_links: bool = False, has_unknown_link: bool = False) -> list[RuleHit]:
     """has_links: a link outside the official sites. has_unknown_link: a link outside all well-known sites."""
     t = remove_diacritics(normalize_text(text).lower())
     money = bool(MONEY.search(t))
     hits: list[RuleHit] = []
 
-    if _has(t, OTP) and _has(t, GIVE):
-        hits.append(
-            RuleHit("RULE_OTP_REQUEST", "Yêu cầu cung cấp mã OTP hoặc mật khẩu", 0.35, "phishing_account")
-        )
+    asks_for_otp = _asks_for_otp(t)
+    if asks_for_otp or (_has(t, OTP) and _has(t, GIVE)):
+        hits.append(RuleHit("RULE_OTP_REQUEST", "Yêu cầu cung cấp mã OTP hoặc mật khẩu", 0.35,
+                            "phishing_account", decisive=asks_for_otp))
     # The wording is friendly, so the model scores it low: heavy enough to warn on its own
     if has_unknown_link and _has(t, LOGIN) and _has(t, LOGIN_BAIT):
         hits.append(RuleHit("RULE_LOGIN_BAIT", "Rủ đăng nhập qua link lạ để bình chọn hoặc nhận quà", 0.85,
