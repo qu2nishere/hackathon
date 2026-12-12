@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +17,8 @@ class Settings(BaseSettings):
     hf_auto_update_minutes: int = 0
     model_dir: str = "./models"
     baseline_path: str = "./models/baseline.joblib"
-    model_backend: Literal["auto", "onnx", "baseline"] = "auto"
+    model_backend: Literal["auto", "onnx", "baseline", "ensemble"] = "auto"
+    ensemble_onnx_weight: float = Field(0.5, ge=0, le=1)  # the rest goes to the baseline
     onnx_precision: Literal["int8", "fp32"] = "int8"
     max_seq_len: int = 256
     ai_image_enabled: bool = True  # CLIP: ảnh có do AI tạo không (models/ai_image/ai_image.onnx)

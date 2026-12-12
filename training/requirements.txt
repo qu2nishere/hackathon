@@ -3,7 +3,8 @@ scikit-learn==1.8.*       # PHẢI trùng với server/requirements.txt (baselin
 joblib>=1.4
 pyvi>=0.1.1
 torch>=2.2                # Kaggle có sẵn
-transformers>=4.41
+transformers==4.57.3      # PHẢI trùng với server/requirements.txt; 5.x tách từ tiếng Việt của viSoBERT sai
+sentencepiece>=0.2.0
 datasets>=2.19
 accelerate>=0.30
 optimum[onnxruntime]>=1.20

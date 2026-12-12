@@ -783,7 +783,7 @@ HF_DOWNLOAD_ON_START=false
 HF_AUTO_UPDATE_MINUTES=10    # 0 = tắt tự cập nhật
 MODEL_DIR=./models
 BASELINE_PATH=./models/baseline.joblib
-MODEL_BACKEND=auto        # auto | onnx | baseline
+MODEL_BACKEND=auto        # auto | onnx | baseline | ensemble
 ONNX_PRECISION=int8       # int8 | fp32
 MAX_SEQ_LEN=256
 OCR_ENABLED=true
