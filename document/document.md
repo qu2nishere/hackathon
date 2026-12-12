@@ -1,8 +1,8 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 1.0 — 12/12/2026
-> **Trạng thái:** Bản đặc tả khởi tạo, chưa có code
+> **Phiên bản tài liệu:** 1.1 — 12/12/2026
+> **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
 
@@ -154,7 +154,7 @@ flowchart LR
 |---|---|
 | Nền tảng | Chrome Extension **Manifest V3** |
 | Ngôn ngữ | **TypeScript** |
-| Build | **Vite + CRXJS** (hoặc **WXT**) |
+| Build | **WXT** |
 | UI popup & options | **React + Tailwind CSS** |
 | Badge trong trang | **Shadow DOM** + CSS thuần (không dùng Tailwind bên trong trang chat) |
 | Lưu trữ | `chrome.storage.local` (cài đặt, cache), `chrome.storage.session` (cache tạm) |
@@ -200,7 +200,7 @@ Hackathon2026/
 ├── document/
 │   └── document.md              # Tài liệu này
 ├── extension/
-│   ├── manifest.config.ts       # Sinh manifest.json (CRXJS)
+│   ├── wxt.config.ts            # Cấu hình WXT, sinh manifest.json
 │   ├── package.json
 │   ├── vite.config.ts
 │   ├── src/
@@ -508,7 +508,7 @@ Mục đích: giảm số request, tăng riêng tư. Trả về `{ score: number
     { "data": "<base64 JPEG, không có tiền tố data:>", "mime": "image/jpeg" }
   ],
   "lang": "vi",
-  "client": { "version": "0.1.0", "mode": "prefilter", "prefilterScore": 0.7 }
+  "client": { "version": "0.1.0", "mode": "prefilter", "prefilter_score": 0.7 }
 }
 ```
 Ràng buộc:
@@ -569,7 +569,7 @@ Ràng buộc:
 | `other_scam` | Lừa đảo khác |
 
 **Mã `reasons.code` chuẩn:**
-`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_TYPOSQUAT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
+`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_TYPOSQUAT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
 
 ### 7.2. `POST /v1/analyze/url` (P1, tiện cho test)
 Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis, …] }`.
@@ -598,6 +598,8 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 | HTTP | `error.code` | Khi nào |
 |---|---|---|
 | 400 | `EMPTY_INPUT` | Không có text/links/images |
+| 400 | `INVALID_IMAGE` | Ảnh không phải base64 hợp lệ hoặc không phải JPEG/PNG/WebP |
+| 401 | `INVALID_API_KEY` | Thiếu hoặc sai `X-Api-Key` (khi server bật kiểm tra) |
 | 413 | `PAYLOAD_TOO_LARGE` | Ảnh hoặc body quá lớn (> 8 MB) |
 | 422 | `VALIDATION_ERROR` | Sai schema (FastAPI mặc định) |
 | 429 | `RATE_LIMITED` | Vượt 60 request/phút/IP |
@@ -634,7 +636,7 @@ input
 
 ### 8.3. Tiền xử lý văn bản (`preprocess.py`)
 1. Chuẩn hoá Unicode NFC.
-2. Thay URL bằng token `<URL>`, số điện thoại bằng `<PHONE>`, số tài khoản (chuỗi 8–16 số) bằng `<ACCOUNT>`, số tiền bằng `<MONEY>`. (Giữ bản gốc để luật dùng.)
+2. Thay URL bằng token `urltoken`, số tiền bằng `moneytoken`, số điện thoại bằng `phonetoken`, số tài khoản (chuỗi 8–16 số) bằng `accounttoken` (không dùng dấu `<>` để bộ tách từ không cắt vụn). Luật chạy trên văn bản gốc.
 3. Chữ thường, gộp khoảng trắng, bỏ emoji lặp.
 4. Chuẩn hoá teencode cơ bản theo từ điển (`ko/k/hok → không`, `dc/đc → được`, `ck → chuyển khoản`, `stk → số tài khoản`, `tk → tài khoản`, `ae → anh em`, `j → gì`...).
 5. Nếu model là PhoBERT: tách từ bằng underthesea/pyvi (nối từ ghép bằng `_`). viSoBERT không cần tách từ.
@@ -699,7 +701,7 @@ p_image  = max scam_probability trên các ảnh (0 nếu không có)
 p_url    = max url_score
 p_rules  = min(1.0, tổng điểm luật)
 
-risk_score = 1 - (1 - 0.65*p_text) * (1 - 0.55*p_image) * (1 - 0.8*p_url) * (1 - 0.5*p_rules)
+risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 - 0.5*p_rules)
 ```
 - Quy tắc ghi đè: có cờ `BLACKLISTED` hoặc `SAFE_BROWSING` → `risk_score = max(risk_score, 0.95)`.
 - Ngưỡng mức: `< 0.40 safe`, `0.40–0.74 suspicious`, `≥ 0.75 dangerous`. **Các ngưỡng/trọng số phải được tinh chỉnh lại trên tập validation** và ghi lại trong `MODEL_CARD.md`.
@@ -779,6 +781,7 @@ CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 | `has_link` | int | 0/1 |
 | `is_hard_negative` | int | 1 nếu là tin bình thường dễ nhầm |
 | `annotator` | string | Người gán nhãn |
+| `group_id` | string | ID mẫu gốc; các biến thể synthetic của cùng mẫu dùng chung để không bị chia vào nhiều tập |
 
 ### 9.4. Hướng dẫn gán nhãn (tóm tắt — chi tiết trong `LABELING_GUIDE.md`)
 - `scam = 1` khi tin có **ý đồ** chiếm đoạt tiền/tài khoản/thông tin: yêu cầu chuyển tiền cho mục đích không rõ ràng, đòi OTP/mật khẩu, link đăng nhập giả, hứa lợi nhuận phi lý, giả danh tổ chức.
@@ -878,8 +881,8 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 
 | Môi trường | Extension | Server |
 |---|---|---|
-| Dev | `npm run dev` → Load unpacked từ `extension/dist` | `uvicorn app.main:app --reload --port 8000` |
-| Demo/Prod | Build `npm run build`, zip `dist/` (Load unpacked khi demo; Chrome Web Store là P2) | Docker trên Hugging Face Spaces / Render, HTTPS |
+| Dev | `npm run dev` (WXT tự mở Chrome có nạp extension) | `uvicorn app.main:app --reload --port 8000` |
+| Demo/Prod | Build `npm run build`, zip `.output/` (Load unpacked khi demo; Chrome Web Store là P2) | Docker trên Hugging Face Spaces / Render, HTTPS |
 
 **Lệnh nhanh:**
 ```bash
@@ -925,7 +928,7 @@ docker run -p 8000:7860 --env-file server/.env scamshield-server
 
 ### 14.3. Backlog chi tiết (dùng để tạo GitHub Issues)
 **Extension**
-- [ ] EXT-01 Khởi tạo dự án Vite + CRXJS + TS + React + Tailwind (P0)
+- [ ] EXT-01 Khởi tạo dự án WXT + TS + React + Tailwind (P0)
 - [ ] EXT-02 `shared/types.ts` theo mục 6.2 & 7 (P0)
 - [ ] EXT-03 Observer + chọn adapter theo hostname + xử lý SPA đổi trang (P0)
 - [ ] EXT-04 Adapter Discord + fixture + test (P0)
@@ -1030,6 +1033,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
+| 12/12/2026 | 1.1 | — | Đồng bộ với `document/codebase.md`: WXT, `prefilter_score`, token che thực thể, trọng số fusion, mã lý do/mã lỗi mới, cột `group_id` |
 
 ---
 
