@@ -124,3 +124,45 @@ def clean_text(text: str, segment: bool = False) -> str:
     text = EMOJI_REPEAT_RE.sub(r"\1", text)
     text = SPACE_RE.sub(" ", text).strip()
     return segment_words(text) if segment and text else text
+
+
+# ---------------- Chữ OCR (chỉ dùng cho ảnh, KHÔNG gọi trong clean_text) ----------------
+# Letters OCR confuses with digits inside a number
+_DIGIT_LOOKALIKE = str.maketrans({
+    "O": "0", "o": "0", "D": "0", "Q": "0", "l": "1", "I": "1", "|": "1", "i": "1",
+    "S": "5", "s": "5", "B": "8", "Z": "2", "z": "2", "g": "9",
+})
+# Number-like token: digits, lookalike letters and separators (5OOK, 09O1234567, l5tr)
+_NUMLIKE_RE = re.compile(
+    r"(?<![\w])([0-9OoDQlIi|SsBZzg][0-9OoDQlIi|SsBZzg.,]*)(?=[kK]|tr|TR|Tr|đ|Đ|d|D|[^\w]|$)"
+)
+# "https://" is often read as "https:ll", "https:[l" or "https:/"
+_OCR_SCHEME_RE = re.compile(r"\b(https?)\s?[:;]\s?(?://|[lI|\[\]]{2}|[\[\]|]/|/)\s?", re.IGNORECASE)
+
+
+def _fix_number(token: str) -> str:
+    """Only fix tokens that are clearly numbers: they start with a digit, or have at least as many digits
+    as lookalike letters. Plain words such as "So", "lo", "Bi" stay unchanged."""
+    digits = sum(ch.isdigit() for ch in token)
+    lookalikes = sum(1 for ch in token if not ch.isdigit() and ch not in ".,")
+    if digits and (token[0].isdigit() or digits >= lookalikes):
+        return token.translate(_DIGIT_LOOKALIKE)
+    return token
+
+
+def clean_ocr_text(lines: list[str]) -> str:
+    """Join all OCR lines of an image into one continuous text for the rules and the model.
+
+    Drops empty and repeated lines, fixes digits (5OOK -> 500K) and link schemes (https:ll -> https://).
+    Lines are joined with a space, except when a link continues on the next line."""
+    seen: set[str] = set()
+    text = ""
+    for raw in lines:
+        line = SPACE_RE.sub(" ", unicodedata.normalize("NFC", raw or "")).strip()
+        if len(line) < 2 or line.lower() in seen:
+            continue
+        seen.add(line.lower())
+        line = _OCR_SCHEME_RE.sub(r"\1://", line)
+        line = _NUMLIKE_RE.sub(lambda m: _fix_number(m.group(1)), line)
+        text += line if not text or text.endswith("://") else " " + line
+    return text
