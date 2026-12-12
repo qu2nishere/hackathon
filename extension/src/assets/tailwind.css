@@ -1,0 +1,4 @@
+/* src/assets/tailwind.css — chỉ dùng cho popup/options, KHÔNG chèn vào trang chat */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

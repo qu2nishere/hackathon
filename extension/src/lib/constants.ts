@@ -1,0 +1,53 @@
+export const CLIENT_VERSION = '0.1.0';
+export const DEFAULT_SERVER_URL: string = import.meta.env.WXT_SERVER_URL ?? 'http://localhost:8000';
+export const CLIENT_API_KEY: string = import.meta.env.WXT_API_KEY ?? 'dev-key-123';
+
+export const PLATFORM_MATCHES = [
+  'https://chat.zalo.me/*',
+  'https://www.facebook.com/*',
+  'https://www.messenger.com/*',
+  'https://web.telegram.org/*',
+  'https://discord.com/*',
+];
+
+// Observer
+export const DEBOUNCE_MS = 300;
+export const INITIAL_SCAN_LIMIT = 20;
+export const CONTAINER_RETRY_MS = 1000;
+export const CONTAINER_MAX_RETRIES = 30;
+
+// Trích xuất
+export const MAX_TEXT_LENGTH = 5000;
+export const MIN_TEXT_LENGTH_ALL_MODE = 10;
+export const MAX_LINKS = 5;
+export const MAX_IMAGES = 3;
+export const MIN_IMAGE_SIDE = 80;
+export const IMAGE_MAX_EDGE = 1280;
+export const IMAGE_QUALITY = 0.8;
+export const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
+
+// Pre-filter
+export const PREFILTER_THRESHOLD = 0.2;
+
+// Mạng & cache
+export const REQUEST_TIMEOUT_MS = 8000;
+export const RETRY_DELAY_MS = 3000;
+export const RATE_LIMIT_PAUSE_MS = 30_000;
+export const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+export const CACHE_MAX_ENTRIES = 500;
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  none: 'Không phát hiện lừa đảo',
+  impersonation_bank: 'Giả danh ngân hàng / ví điện tử',
+  impersonation_authority: 'Giả danh cơ quan chức năng',
+  impersonation_delivery: 'Giả danh giao hàng / sàn TMĐT',
+  fake_job: 'Tuyển dụng / việc làm giả',
+  investment: 'Đầu tư lừa đảo',
+  prize_scam: 'Trúng thưởng giả',
+  loan_scam: 'Cho vay lừa đảo',
+  borrow_money: 'Mượn tiền (có thể tài khoản bị chiếm)',
+  phishing_account: 'Đánh cắp tài khoản / OTP',
+  romance: 'Lừa đảo tình cảm',
+  shopping: 'Lừa đảo mua bán',
+  other_scam: 'Lừa đảo khác',
+};

@@ -1,0 +1,20 @@
+# requirements.txt — lõi (không gồm OCR để image nhẹ)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+numpy>=1.26
+onnxruntime>=1.18
+transformers>=4.41        # chỉ dùng tokenizer, KHÔNG cần torch ở server
+huggingface_hub>=0.23
+scikit-learn==1.5.*       # PHẢI trùng phiên bản lúc train baseline (joblib)
+joblib>=1.4
+pyvi>=0.1.1               # tách từ cho PhoBERT
+httpx>=0.27
+tldextract>=5.1
+python-whois>=0.9
+rapidfuzz>=3.9
+cachetools>=5.3
+slowapi>=0.1.9
+Pillow>=10.3
+pyzbar>=0.1.9             # cần libzbar0 trong hệ điều hành

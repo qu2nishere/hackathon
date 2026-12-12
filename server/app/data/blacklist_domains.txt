@@ -1,0 +1,4 @@
+# Nguồn: chongluadao.vn, PhishTank, nhóm tự thu thập. Mỗi dòng một tên miền.
+# Các dòng dưới chỉ là VÍ DỤ cho demo — thay bằng dữ liệu thật trước khi dùng.
+vietcornbank-xacminh.top
+shopee-quatang.xyz
