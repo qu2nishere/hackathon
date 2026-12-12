@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     gsb_api_key: str = ""
     whois_enabled: bool = True
     network_checks: bool = True
-    rate_limit: str = "60/minute"
+    rate_limit: str = "300/minute"
     client_api_keys: str = ""
     cors_allow_origins: str = ""
     log_level: str = "INFO"

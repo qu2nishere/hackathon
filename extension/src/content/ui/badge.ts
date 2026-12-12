@@ -74,7 +74,7 @@ export function renderBadge(
   anchor.querySelector(':scope > .scamshield-host')?.remove();
   const host = el('span', undefined, 'scamshield-host');
   host.style.cssText = 'display:inline-block;position:relative;vertical-align:middle;margin-left:6px;';
-  const root = host.attachShadow({ mode: 'open' });
+  const root = host.attachShadow({ mode: 'closed' });
   const style = el('style', BADGE_CSS);
   const button = el('button', undefined, 'badge');
   button.type = 'button';
@@ -105,12 +105,18 @@ export function renderBadge(
       view.reasons.slice(0, 4).forEach((r) => ul.append(el('li', r.message)));
       body.append(ul);
     }
+    if (view.flaggedUrls?.length) {
+      const domains = new Set(view.flaggedUrls.flatMap(url => {
+        try { return [new URL(url).hostname]; } catch { return []; }
+      }));
+      if (domains.size) body.append(el('div', 'Tên miền bị cảnh báo: ' + [...domains].join(', ')));
+    }
     if (view.advice) body.append(el('div', view.advice, 'advice'));
 
     const actions = el('div', undefined, 'actions');
     const report = el('button', 'Báo sai', 'primary');
     report.type = 'button';
-    report.addEventListener('click', () => {
+    report.addEventListener('click', async () => {
       const s = getSettings();
       const payload: ExtMessage = {
         type: 'FEEDBACK',
@@ -124,14 +130,16 @@ export function renderBadge(
           platform: msg.platform,
         },
       };
-      void browser.runtime.sendMessage(payload);
-      report.textContent = 'Đã gửi, cảm ơn bạn!';
       report.disabled = true;
+      const reply = await browser.runtime.sendMessage(payload).catch(() => null);
+      report.textContent = reply?.ok ? 'Đã gửi, cảm ơn bạn!' : 'Thử gửi lại';
+      report.disabled = !!reply?.ok;
     });
     const hide = el('button', 'Ẩn cảnh báo');
     hide.type = 'button';
     hide.addEventListener('click', () => host.remove());
-    actions.append(report, hide);
+    if (view.requestId && view.contentHash) actions.append(report);
+    actions.append(hide);
     body.append(actions);
     pop.append(body);
   };

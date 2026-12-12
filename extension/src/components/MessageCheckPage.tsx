@@ -2,7 +2,6 @@ import { type ClipboardEvent, useCallback, useEffect, useState } from 'react';
 import { PLATFORM_LIST, PlatformIcon } from '@/components/PlatformIcons';
 import { encodeImageBlob } from '@/content/extract/images';
 import { CATEGORY_LABEL, CLIENT_VERSION, MAX_IMAGES, MAX_LINKS, MAX_TEXT_LENGTH } from '@/lib/constants';
-import { sha256 } from '@/lib/hash';
 import type {
   AnalyzeReply,
   ContentMessage,
@@ -186,17 +185,11 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
         lang: 'vi',
         client: {
           version: CLIENT_VERSION,
-          mode: settings.mode,
-          prefilter_score: 1,
         },
       };
-      const cacheKey = await sha256(
-        `${payload.text}|${payload.links.join(',')}|${payload.images.map((i) => i.data.length + i.data.slice(0, 64)).join(',')}`,
-      );
       const reply = (await browser.runtime.sendMessage({
         type: 'ANALYZE',
         payload,
-        cacheKey,
       } satisfies ExtMessage)) as AnalyzeReply | undefined;
 
       if (!reply?.ok) {

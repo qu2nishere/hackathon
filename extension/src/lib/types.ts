@@ -10,7 +10,7 @@ export type Category =
 
 export interface ImageRef {
   src: string;
-  el: HTMLImageElement;
+  el?: HTMLImageElement | null;
 }
 
 export interface NormalizedMessage {
@@ -34,7 +34,7 @@ export interface AnalyzeRequest {
   links: string[];
   images: ImagePayload[];
   lang: 'vi';
-  client: { version: string; mode: 'prefilter' | 'all'; prefilter_score: number };
+  client: { version: string };
 }
 
 export interface Reason {

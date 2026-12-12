@@ -105,7 +105,7 @@ export default defineContentScript({
       platform: m.platform,
       text: m.text.slice(0, MAX_TEXT_LENGTH),
       links: m.links,
-      images: settings.analyzeImages ? await encodeImages(m.images) : [],
+      images: settings.analyzeImages ? await encodeImages(m.images, m.platform) : [],
     });
 
     const pushPreview = (m: NormalizedMessage) => {

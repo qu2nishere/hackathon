@@ -26,6 +26,10 @@ async def lifespan(app: FastAPI):
     await app.state.resources.aclose()
 
 
+# HTTP client logs can contain full URLs and API keys.
+for logger in ("httpx", "httpcore"):
+    logging.getLogger(logger).setLevel(logging.WARNING)
+
 app = FastAPI(title="ScamShield API", version="0.1.0", lifespan=lifespan)
 
 app.state.limiter = Limiter(key_func=get_remote_address, default_limits=[settings.rate_limit])

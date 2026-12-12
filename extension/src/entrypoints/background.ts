@@ -1,13 +1,10 @@
-import { ApiError, getHealth, postAnalyze, postFeedback } from '@/lib/api';
-import { cacheGet, cacheSet } from '@/lib/cache';
-import { IMAGE_MAX_BYTES, RATE_LIMIT_PAUSE_MS, RETRY_DELAY_MS } from '@/lib/constants';
-import type { AnalyzeReply, ContentMessage, ExtMessage, FeedbackReply, FetchImageReply, HealthReply } from '@/lib/messages';
-import { getSettings } from '@/lib/settings';
-import { bumpStats } from '@/lib/stats';
-import type { AnalyzeRequest, AnalyzeResponse, ImagePayload } from '@/lib/types';
+import { analyze } from '@/lib/analysis';
+import { getHealth, postFeedback } from '@/lib/api';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE, IMAGE_QUALITY } from '@/lib/constants';
+import type { ContentMessage, ExtMessage, FeedbackReply, FetchImageReply, HealthReply } from '@/lib/messages';
+import { canScan, getSettings } from '@/lib/settings';
+import type { ImagePayload, Platform } from '@/lib/types';
 
-let pausedUntil = 0;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ALLOWED_MIMES = new Set<ImagePayload['mime']>(['image/jpeg', 'image/png', 'image/webp']);
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
@@ -20,57 +17,57 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function handleFetchImage(url: string): Promise<FetchImageReply> {
+async function reencodeBlobInWorker(blob: Blob): Promise<ImagePayload | null> {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null;
+  const bmp = await createImageBitmap(blob);
   try {
+    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(bmp.width, bmp.height));
+    const canvas = new OffscreenCanvas(Math.round(bmp.width * scale), Math.round(bmp.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    for (const quality of [IMAGE_QUALITY, 0.65, 0.5]) {
+      const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+      if (outBlob.size > 0 && outBlob.size <= IMAGE_MAX_BYTES) {
+        return { data: arrayBufferToBase64(await outBlob.arrayBuffer()), mime: 'image/jpeg' };
+      }
+    }
+    return null;
+  } finally {
+    bmp.close();
+  }
+}
+
+async function handleFetchImage(url: string, platform: Platform): Promise<FetchImageReply> {
+  try {
+    const s = await getSettings();
+    if (!s.analyzeImages || !canScan(s, platform)) return { ok: false };
     const parsed = new URL(url);
+    const cdns = ['fbcdn.net', 'fbsbx.com', 'cdn.discordapp.com', 'media.discordapp.net', 'zdn.vn', 'web.telegram.org'];
+    if (!cdns.some(h => parsed.hostname === h || parsed.hostname.endsWith('.' + h))) return { ok: false };
     if (parsed.protocol !== 'https:') return { ok: false };
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const timer = setTimeout(() => ctrl.abort(), 6000);
     try {
-      const res = await fetch(parsed.toString(), { signal: ctrl.signal });
+      const res = await fetch(parsed.toString(), { signal: ctrl.signal, credentials: 'include', redirect: 'error', cache: 'no-store' });
       if (!res.ok) return { ok: false };
       const rawMime = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-      const mime = (ALLOWED_MIMES.has(rawMime as ImagePayload['mime']) ? rawMime : 'image/jpeg') as ImagePayload['mime'];
-      const buf = await res.arrayBuffer();
-      if (!buf.byteLength || buf.byteLength > IMAGE_MAX_BYTES) return { ok: false };
-      return { ok: true, image: { data: arrayBufferToBase64(buf), mime } };
+      const isAllowed = ALLOWED_MIMES.has(rawMime as ImagePayload['mime']);
+      const blob = await res.blob();
+      if (!blob.size) return { ok: false };
+      if (isAllowed && blob.size <= IMAGE_MAX_BYTES) {
+        return {
+          ok: true,
+          image: { data: arrayBufferToBase64(await blob.arrayBuffer()), mime: rawMime as ImagePayload['mime'] },
+        };
+      }
+      const compressed = await reencodeBlobInWorker(blob);
+      return compressed ? { ok: true, image: compressed } : { ok: false };
     } finally {
       clearTimeout(timer);
     }
   } catch {
     return { ok: false };
-  }
-}
-
-async function analyzeWithRetry(serverUrl: string, payload: AnalyzeRequest): Promise<AnalyzeResponse> {
-  try {
-    return await postAnalyze(serverUrl, payload);
-  } catch (e) {
-    const status = e instanceof ApiError ? e.status : 0;
-    // Thử lại khi mất mạng/timeout (0) hoặc lỗi máy chủ tạm thời; 503 (chưa sẵn sàng) thì không.
-    const retryable = status === 0 || (status >= 500 && status !== 503);
-    if (!retryable) throw e;
-    await sleep(RETRY_DELAY_MS);
-    return postAnalyze(serverUrl, payload);
-  }
-}
-
-async function handleAnalyze(msg: Extract<ExtMessage, { type: 'ANALYZE' }>): Promise<AnalyzeReply> {
-  if (Date.now() < pausedUntil) return { ok: false, error: 'RATE_LIMITED', status: 429 };
-  const cached = await cacheGet(msg.cacheKey);
-  if (cached) return { ok: true, result: cached, cached: true };
-
-  const { serverUrl } = await getSettings();
-  try {
-    const result = await analyzeWithRetry(serverUrl, msg.payload);
-    await cacheSet(msg.cacheKey, result);
-    await bumpStats(result.risk_level !== 'safe');
-    return { ok: true, result, cached: false };
-  } catch (e) {
-    const status = e instanceof ApiError ? e.status : 0;
-    if (status === 429) pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
-    console.warn('[ScamShield] analyze failed', status); // không log nội dung
-    return { ok: false, error: e instanceof Error ? e.message : String(e), status };
   }
 }
 
@@ -85,8 +82,9 @@ async function handleHealth(): Promise<HealthReply> {
 
 async function handleFeedback(msg: Extract<ExtMessage, { type: 'FEEDBACK' }>): Promise<FeedbackReply> {
   try {
-    const { serverUrl } = await getSettings();
-    await postFeedback(serverUrl, msg.payload);
+    const s = await getSettings();
+    if (!canScan(s, msg.payload.platform)) return { ok: false };
+    await postFeedback(s.serverUrl, { ...msg.payload, text: s.feedbackIncludeText ? msg.payload.text : null });
     return { ok: true };
   } catch {
     return { ok: false };
@@ -113,26 +111,11 @@ function isChatUrl(u?: string): boolean {
 
 async function findChatTab(): Promise<{ id: number; host: string } | null> {
   const lastFocusedActive = await browser.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
-  const allActive = await browser.tabs.query({ active: true }).catch(() => []);
-  const allTabs = await browser.tabs.query({}).catch(() => []);
-
-  const chatTab = [...lastFocusedActive, ...allActive, ...allTabs].find((t) => t.id != null && isChatUrl(t.url));
+  const chatTab = lastFocusedActive.find(t => t.id != null && isChatUrl(t.url));
   if (chatTab?.id != null && chatTab.url) {
     return { id: chatTab.id, host: new URL(chatTab.url).hostname };
   }
 
-  const fallback = [...lastFocusedActive, ...allActive].find((t) => t.id != null);
-  if (fallback?.id != null) {
-    let host = 'unknown';
-    if (fallback.url) {
-      try {
-        host = new URL(fallback.url).hostname;
-      } catch {
-        host = 'unknown';
-      }
-    }
-    return { id: fallback.id, host };
-  }
   return null;
 }
 
@@ -190,23 +173,25 @@ export default defineBackground(() => {
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
     enableSidePanelOnClick();
+    void browser.storage.session.remove('analyzeCache');
     if (reason === 'install') void browser.runtime.openOptionsPage(); // màn hình đồng ý quyền riêng tư
   });
 
   browser.runtime.onMessage.addListener((msg: ExtMessage, _sender, sendResponse) => {
+    if (_sender.id !== browser.runtime.id) return;
     const run = (): Promise<unknown> | null => {
       switch (msg?.type) {
-        case 'ANALYZE': return handleAnalyze(msg);
+        case 'ANALYZE': return analyze(msg.payload, msg.own);
         case 'FEEDBACK': return handleFeedback(msg);
         case 'HEALTH': return handleHealth();
-        case 'FETCH_IMAGE': return handleFetchImage(msg.url);
+        case 'FETCH_IMAGE': return handleFetchImage(msg.url, msg.platform);
         case 'TAB_ACTION': return handleTabAction(msg.action);
         default: return null;
       }
     };
     const task = run();
     if (!task) return;
-    task.then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e), status: 0 }));
+    task.then(sendResponse).catch(() => sendResponse({ ok: false, error: 'UNAVAILABLE', status: 0 }));
     return true; // giữ kênh mở cho phản hồi bất đồng bộ
   });
 });

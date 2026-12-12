@@ -1,3 +1,4 @@
+import { isValidServerUrl } from './serverUrl';
 import { DEFAULT_SERVER_URL } from './constants';
 import type { Platform } from './types';
 
@@ -6,7 +7,6 @@ export interface Settings {
   enabled: boolean;
   platforms: Record<Platform, boolean>;
   serverUrl: string;
-  mode: 'prefilter' | 'all';
   analyzeImages: boolean;
   showSafeBadge: boolean;
   scanOwnMessages: boolean;
@@ -18,7 +18,6 @@ export const DEFAULT_SETTINGS: Settings = {
   enabled: false,
   platforms: { zalo: true, messenger: true, telegram: true, discord: true },
   serverUrl: DEFAULT_SERVER_URL,
-  mode: 'prefilter',
   analyzeImages: true,
   showSafeBadge: false,
   scanOwnMessages: false,
@@ -28,9 +27,15 @@ export const DEFAULT_SETTINGS: Settings = {
 const KEY = 'settings';
 
 function merge(stored: Partial<Settings> | undefined): Settings {
+  // Earlier versions obtained permission for a smaller set of messages.
+  const next = { ...DEFAULT_SETTINGS, ...stored };
+  if (stored && 'mode' in stored) {
+    Reflect.deleteProperty(next, 'mode');
+    next.consentGiven = false;
+    next.enabled = false;
+  }
   return {
-    ...DEFAULT_SETTINGS,
-    ...(stored ?? {}),
+    ...next,
     platforms: { ...DEFAULT_SETTINGS.platforms, ...(stored?.platforms ?? {}) },
   };
 }
@@ -42,6 +47,9 @@ export async function getSettings(): Promise<Settings> {
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   const next = merge({ ...(await getSettings()), ...patch });
+  if (patch.serverUrl !== undefined && !isValidServerUrl(patch.serverUrl)) {
+    throw new Error('Địa chỉ máy chủ không hợp lệ.');
+  }
   await browser.storage.local.set({ [KEY]: next });
   return next;
 }
@@ -53,4 +61,8 @@ export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);
+}
+
+export function canScan(s: Settings, platform: Platform): boolean {
+  return s.consentGiven && s.enabled && s.platforms[platform] === true;
 }

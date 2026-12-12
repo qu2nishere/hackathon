@@ -4,7 +4,62 @@
 import re
 import unicodedata
 
-PREPROCESS_VERSION = "1"
+PREPROCESS_VERSION = "2"  # 2: thêm chuẩn hoá chống lách (NFKC, ký tự vô hình, confusables)
+
+# ---------------------------------------------------------------------------
+# Chuẩn hoá chống lách — bước đầu tiên của mọi xử lý văn bản ở server
+# ---------------------------------------------------------------------------
+INVISIBLE_RE = re.compile("[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]")
+
+# Chữ Cyrillic / Greek trông giống chữ Latin (bổ sung khi gặp ca mới)
+CONFUSABLES = {
+    # Cyrillic thường
+    "а": "a", "в": "b", "е": "e", "ё": "e", "і": "i", "ј": "j", "к": "k", "м": "m", "н": "h", "о": "o",
+    "р": "p", "с": "c", "т": "t", "у": "y", "х": "x", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "ӏ": "l",
+    # Cyrillic hoa
+    "А": "A", "В": "B", "Е": "E", "Ё": "E", "І": "I", "Ј": "J", "К": "K", "М": "M", "Н": "H", "О": "O",
+    "Р": "P", "С": "C", "Т": "T", "У": "Y", "Х": "X", "Ѕ": "S", "Ԁ": "D", "Ԛ": "Q", "Ԝ": "W",
+    # Greek
+    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u",
+    "χ": "x", "Α": "A", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N",
+    "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X",
+}
+_WORD_RE = re.compile(r"\w+")
+
+
+def _is_latin(ch: str) -> bool:
+    return unicodedata.name(ch, "").startswith("LATIN")
+
+
+def _fold_confusables(word: str, latin_context: bool) -> str:
+    """Từ trộn chữ Latin với chữ trông giống Latin → luôn đổi (vd 'OТP').
+    Từ gồm toàn chữ trông giống Latin (vd 'ОТР') → chỉ đổi khi cả tin nhắn chủ yếu là chữ Latin,
+    để văn bản tiếng Nga / Hy Lạp thật không bị phá."""
+    if not any(ch in CONFUSABLES for ch in word):
+        return word
+    letters = [ch for ch in word if ch.isalpha()]
+    mixed = any(_is_latin(ch) for ch in letters)
+    if mixed or (latin_context and all(ch in CONFUSABLES for ch in letters)):
+        return "".join(CONFUSABLES.get(ch, ch) for ch in word)
+    return word
+
+
+def _is_latin_context(text: str) -> bool:
+    letters = [ch for ch in text if ch.isalpha()]
+    latin = sum(1 for ch in letters if _is_latin(ch))
+    return bool(letters) and latin * 2 >= len(letters)
+
+
+def normalize_text(text: str, fold_confusables: bool = True) -> str:
+    """NFKC (full-width, chữ toán học → chữ thường) → xoá ký tự vô hình → đổi confusables.
+    Giữ nguyên hoa/thường và dấu tiếng Việt. fold_confusables=False dùng khi trích link,
+    để không biến tên miền giả mạo (vietcombаnk.com) thành tên miền thật."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = INVISIBLE_RE.sub("", text)
+    if fold_confusables:
+        latin_context = _is_latin_context(text)
+        text = _WORD_RE.sub(lambda m: _fold_confusables(m.group(0), latin_context), text)
+    return text
 
 URL_RE = re.compile(
     r"(?:https?://|www\.)\S+"
@@ -63,7 +118,7 @@ def segment_words(text: str) -> str:
 
 
 def clean_text(text: str, segment: bool = False) -> str:
-    text = unicodedata.normalize("NFC", text or "").lower()
+    text = unicodedata.normalize("NFC", normalize_text(text)).lower()
     text = mask_entities(text)
     text = expand_teencode(text)
     text = EMOJI_REPEAT_RE.sub(r"\1", text)

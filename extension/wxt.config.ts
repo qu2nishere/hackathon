@@ -2,6 +2,8 @@ import { defineConfig } from 'wxt';
 
 export default defineConfig({
   srcDir: 'src',
+  outDir: 'dist',
+  outDirTemplate: '',
   modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'ScamShield - Cảnh báo lừa đảo',

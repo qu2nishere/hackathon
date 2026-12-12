@@ -1,10 +1,10 @@
 import type { AnalyzeRequest, AnalyzeResponse, FeedbackRequest, HealthResponse, ImagePayload, Platform } from './types';
 
 export type ExtMessage =
-  | { type: 'ANALYZE'; payload: AnalyzeRequest; cacheKey: string }
+  | { type: 'ANALYZE'; payload: AnalyzeRequest; own?: boolean }
   | { type: 'FEEDBACK'; payload: FeedbackRequest }
   | { type: 'HEALTH' }
-  | { type: 'FETCH_IMAGE'; url: string }
+  | { type: 'FETCH_IMAGE'; url: string; platform: Platform }
   | { type: 'TAB_ACTION'; action: ContentMessage };
 
 export type ContentMessage =
@@ -30,7 +30,7 @@ export type LatestMessageReply =
 export type FetchImageReply = { ok: true; image: ImagePayload } | { ok: false };
 
 export type AnalyzeReply =
-  | { ok: true; result: AnalyzeResponse; cached: boolean }
+  | { ok: true; result: AnalyzeResponse; cached: boolean; contentHash: string }
   | { ok: false; error: string; status: number };
 
 export type HealthReply = { ok: true; health: HealthResponse } | { ok: false; error: string };

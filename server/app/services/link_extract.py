@@ -1,0 +1,73 @@
+"""Trích link từ văn bản tin nhắn (server tự làm, client chỉ gửi href của thẻ <a>).
+
+- Hỗ trợ tên miền chữ Unicode: vietcombаnk.com (а Cyrillic) → https://xn--...
+  KHÔNG cắt thành tên miền khác.
+- Nhận kiểu viết né: abc[.]xyz, abc(.)xyz, abc . xyz, abc dot xyz, hxxp://
+- Chỉ giữ ứng viên có hậu tố tên miền công khai hợp lệ (tldextract) → loại 1.5tr, 10.000.000, file.txt…
+"""
+
+import re
+from urllib.parse import urlsplit, urlunsplit
+
+import tldextract
+
+from app.services.preprocess import normalize_text
+
+MAX_LINKS = 10
+_extract = tldextract.TLDExtract(suffix_list_urls=())  # danh sách hậu tố đóng gói sẵn, không gọi mạng
+
+_DEFANG = [
+    (re.compile(r"\bhxxps?(?=://)", re.IGNORECASE), lambda m: m.group(0).lower().replace("xx", "tt")),
+    (re.compile(r"\s*[\[\(\{]\s*(?:\.|dot|chấm)\s*[\]\)\}]\s*", re.IGNORECASE), "."),
+    (re.compile(r"(?<=[\w-])\s+(?:dot|chấm)\s+(?=\w)", re.IGNORECASE), "."),
+    (re.compile(r"(?<=[\w-])\s+\.\s+(?=\w{2,})"), "."),
+]
+_URL_RE = re.compile(
+    r"(?<![@\w.])((?:https?://)?(?:[\w-]+\.)+[\w-]{2,}(?::\d{1,5})?(?:[/?][^\s<>\"'`]*)?)", re.I
+)
+_TRAILING = ").,;:!?]}>\"'"
+
+
+def _to_url(candidate: str) -> str | None:
+    raw = candidate.rstrip(_TRAILING)
+    if not re.match(r"^https?://", raw, re.IGNORECASE):
+        raw = "https://" + raw
+    try:
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        ascii_host = host.encode("idna").decode("ascii")
+        port = parts.port
+    except (ValueError, UnicodeError):
+        return None
+    ext = _extract(ascii_host)
+    if not ext.suffix or not ext.domain:
+        return None
+    netloc = ascii_host + (f":{port}" if port else "")
+    return urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query, ""))
+
+
+def extract_links(text: str) -> list[str]:
+    # NFKC + xoá ký tự vô hình, nhưng KHÔNG đổi confusables (giữ dấu vết giả mạo cho cờ PUNYCODE)
+    t = normalize_text(text, fold_confusables=False)
+    for pattern, repl in _DEFANG:
+        t = pattern.sub(repl, t)
+    out: list[str] = []
+    for m in _URL_RE.finditer(t):
+        url = _to_url(m.group(1))
+        if url and url not in out:
+            out.append(url)
+        if len(out) >= MAX_LINKS:
+            break
+    return out
+
+
+def merge_links(client_links: list[str], text: str) -> list[str]:
+    """Gộp href từ client với link server tự trích, bỏ trùng theo dạng đã chuẩn hoá."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for raw in [*client_links, *extract_links(text)]:
+        key = re.sub(r"^https?://", "", (_to_url(raw) or raw).lower()).rstrip("/")  # http và https coi là một
+        if key not in seen:
+            seen.add(key)
+            merged.append(raw)
+    return merged[:MAX_LINKS]

@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 import { PangolinMascot } from '@/components/PangolinMascot';
+import { isValidServerUrl } from '@/lib/serverUrl';
 import { getSettings, saveSettings, type Settings } from '@/lib/settings';
 
 export default function App() {
   const [s, setS] = useState<Settings | null>(null);
+  const [serverDraft, setServerDraft] = useState('');
   useEffect(() => {
-    void getSettings().then(setS);
+    void getSettings().then((loaded) => {
+      setS(loaded);
+      setServerDraft(loaded.serverUrl);
+    });
   }, []);
   if (!s) return null;
   const update = async (patch: Partial<Settings>) => setS(await saveSettings(patch));
+  const serverUrlValid = isValidServerUrl(serverDraft);
 
   return (
     <main className="mx-auto max-w-2xl px-5 py-8 text-[15px] text-forest-ink">
@@ -46,7 +52,8 @@ export default function App() {
                 ✓
               </span>
               <span>
-                Mặc định chỉ tin có dấu hiệu đáng ngờ, có đường link hoặc có ảnh mới gửi lên máy chủ để phân tích.
+                Mọi tin nhắn người khác gửi cho bạn trên các trang đã bật sẽ được gửi lên máy chủ ScamShield để phân
+                tích.
               </span>
             </li>
             <li className="flex items-start gap-3">
@@ -103,24 +110,6 @@ export default function App() {
           )}
         </div>
         <fieldset disabled={!s.consentGiven} className="space-y-5 p-6 disabled:cursor-not-allowed">
-          <div>
-            <span className="block text-[14px] font-semibold text-forest-muted">Chế độ gửi kiểm tra</span>
-            <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
-              <ModeButton
-                active={s.mode === 'prefilter'}
-                title="Chỉ gửi tin đáng ngờ"
-                desc="Riêng tư hơn, khuyên dùng hằng ngày."
-                onClick={() => void update({ mode: 'prefilter' })}
-              />
-              <ModeButton
-                active={s.mode === 'all'}
-                title="Kiểm tra mọi tin"
-                desc="Quét toàn bộ tin đến dài từ 10 ký tự."
-                onClick={() => void update({ mode: 'all' })}
-              />
-            </div>
-          </div>
-
           <div className="divide-y divide-forest-line/80 rounded-xl border border-forest-line bg-forest-paper/60 px-4">
             <Toggle
               label="Phân tích hình ảnh và mã QR"
@@ -151,10 +140,21 @@ export default function App() {
           <label className="block">
             <span className="text-[14px] font-semibold text-forest-muted">Địa chỉ máy chủ phân tích</span>
             <input
-              className="mt-1.5 w-full rounded-xl border border-forest-line bg-white px-3.5 py-2.5 text-[14.5px] text-forest-ink shadow-sm transition-colors focus:border-forest-leaf disabled:bg-slate-50"
-              value={s.serverUrl}
-              onChange={(e) => void update({ serverUrl: e.target.value.trim() })}
+              className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-[14.5px] text-forest-ink shadow-sm transition-colors disabled:bg-slate-50 ${
+                serverUrlValid ? 'border-forest-line focus:border-forest-leaf' : 'border-rose-400 focus:border-rose-500'
+              }`}
+              value={serverDraft}
+              onChange={(e) => {
+                const next = e.target.value.trim();
+                setServerDraft(next);
+                if (isValidServerUrl(next)) void update({ serverUrl: next });
+              }}
             />
+            {!serverUrlValid && (
+              <span className="mt-1 block text-[12.5px] font-medium text-rose-600">
+                Chỉ chấp nhận địa chỉ https:// (hoặc http://localhost khi phát triển).
+              </span>
+            )}
           </label>
         </fieldset>
       </section>
@@ -178,34 +178,6 @@ export default function App() {
         </div>
       </section>
     </main>
-  );
-}
-
-function ModeButton(p: { active: boolean; title: string; desc: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={p.active}
-      onClick={p.onClick}
-      className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
-        p.active
-          ? 'border-forest-leaf bg-forest-mint/70 text-forest-ink shadow-sm ring-1 ring-forest-leaf/30'
-          : 'border-forest-line bg-white text-forest-ink hover:border-forest-leaf/40 hover:bg-forest-paper'
-      }`}
-    >
-      <span className="flex w-full items-center justify-between text-[14.5px] font-semibold">
-        <span>{p.title}</span>
-        <span
-          aria-hidden="true"
-          className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
-            p.active ? 'bg-forest-leaf text-white' : 'border border-forest-line bg-white'
-          }`}
-        >
-          {p.active ? '✓' : ''}
-        </span>
-      </span>
-      <span className="mt-1 text-[13px] text-forest-muted">{p.desc}</span>
-    </button>
   );
 }
 

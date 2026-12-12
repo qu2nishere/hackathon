@@ -1,3 +1,4 @@
+import { isValidServerUrl } from './serverUrl';
 import { CLIENT_API_KEY, CLIENT_VERSION, REQUEST_TIMEOUT_MS } from './constants';
 import type { AnalyzeRequest, AnalyzeResponse, FeedbackRequest, HealthResponse } from './types';
 
@@ -13,6 +14,9 @@ async function request<T>(url: string, init: RequestInit, timeoutMs = REQUEST_TI
   try {
     const res = await fetch(url, {
       ...init,
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
       signal: ctrl.signal,
       headers: {
         'Content-Type': 'application/json',
@@ -21,17 +25,20 @@ async function request<T>(url: string, init: RequestInit, timeoutMs = REQUEST_TI
         ...(init.headers ?? {}),
       },
     });
-    if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => res.statusText));
+    if (!res.ok) throw new ApiError(res.status, res.statusText);
     return (res.status === 204 ? undefined : await res.json()) as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(0, e instanceof Error ? e.message : String(e)); // 0 = mạng lỗi / timeout
+    throw new ApiError(0, 'Không thể kết nối máy chủ'); // 0 = mạng lỗi / timeout
   } finally {
     clearTimeout(timer);
   }
 }
 
-const base = (serverUrl: string) => serverUrl.replace(/\/+$/, '');
+function base(serverUrl: string): string {
+  if (!isValidServerUrl(serverUrl)) throw new ApiError(400, 'Địa chỉ máy chủ không hợp lệ');
+  return new URL(serverUrl).href.replace(/\/+$/, '');
+}
 
 export const postAnalyze = (serverUrl: string, body: AnalyzeRequest) =>
   request<AnalyzeResponse>(`${base(serverUrl)}/v1/analyze`, { method: 'POST', body: JSON.stringify(body) });

@@ -1,60 +1,45 @@
-import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH_ALL_MODE, CLIENT_VERSION } from '@/lib/constants';
-import { sha256 } from '@/lib/hash';
 import type { AnalyzeReply, ExtMessage } from '@/lib/messages';
-import type { Settings } from '@/lib/settings';
-import type { AnalyzeRequest, NormalizedMessage } from '@/lib/types';
+import { buildPayload } from '@/lib/payload';
+import { canScan, type Settings } from '@/lib/settings';
+import type { NormalizedMessage } from '@/lib/types';
 import type { PlatformAdapter } from './adapters/types';
 import { encodeImages } from './extract/images';
-import { prefilter } from './prefilter/rules';
-import { renderBadge, type BadgeView } from './ui/badge';
+import { renderBadge } from './ui/badge';
 import { guardLinks, highlightDanger } from './ui/linkGuard';
 
+export async function prepareMessage(m: NormalizedMessage, settings: Settings) {
+  if (!canScan(settings, m.platform) || (!m.isIncoming && !settings.scanOwnMessages)) return null;
+  const images = settings.analyzeImages ? await encodeImages(m.images, m.platform) : [];
+  return buildPayload({ ...m, images });
+}
+
 export async function processMessage(m: NormalizedMessage, getSettings: () => Settings, adapter: PlatformAdapter) {
-  const settings = getSettings();
-  const anchor = adapter.getBadgeAnchor(m.element);
-  const pf = prefilter(m.text, m.links.length > 0, m.images.length > 0);
+  const s = getSettings();
+  if (!canScan(s, m.platform) || (!m.isIncoming && !s.scanOwnMessages)) return;
+  if (!m.text.trim() && !m.links.length && !(s.analyzeImages && m.images.length)) return;
+  const badge = renderBadge(adapter.getBadgeAnchor(m.element), { level: 'loading' }, m, getSettings);
+  const isCurrent = () => s === getSettings() && m.element.isConnected;
+  try {
+    const payload = await prepareMessage(m, s);
+    if (!isCurrent()) return badge.remove();
+    if (!payload) return badge.update({ level: 'unknown' });
+    const reply = await browser.runtime.sendMessage({
+      type: 'ANALYZE', payload, own: !m.isIncoming,
+    } satisfies ExtMessage) as AnalyzeReply | undefined;
+    if (!isCurrent()) return badge.remove();
+    if (!reply?.ok) return badge.update({ level: 'unknown' });
 
-  const skip =
-    settings.mode === 'prefilter' ? !pf.shouldSend : m.text.length < MIN_TEXT_LENGTH_ALL_MODE && !m.links.length && !m.images.length;
-  if (skip) {
-    if (settings.showSafeBadge) renderBadge(anchor, { level: 'safe' }, m, getSettings);
-    return;
+    const r = reply.result;
+    const flaggedUrls = r.url_analysis.filter(u => u.risk_level !== 'safe').map(u => u.url);
+    if (flaggedUrls.length) guardLinks(m.element, flaggedUrls);
+    if (r.risk_level === 'safe' && !s.showSafeBadge) return badge.remove();
+    badge.update({
+      level: r.risk_level, score: r.risk_score, category: r.category, reasons: r.reasons,
+      advice: r.advice, requestId: r.request_id, contentHash: reply.contentHash, flaggedUrls,
+    });
+    if (r.risk_level === 'dangerous') highlightDanger(m.element);
+  } catch {
+    if (isCurrent()) badge.update({ level: 'unknown' });
+    else badge.remove();
   }
-
-  const badge = renderBadge(anchor, { level: 'loading' }, m, getSettings);
-  const images = settings.analyzeImages ? await encodeImages(m.images) : [];
-  const payload: AnalyzeRequest = {
-    platform: m.platform,
-    text: m.text.slice(0, MAX_TEXT_LENGTH),
-    links: m.links,
-    images,
-    lang: 'vi',
-    client: { version: CLIENT_VERSION, mode: settings.mode, prefilter_score: pf.score },
-  };
-  const cacheKey = await sha256(`${payload.text}|${payload.links.join(',')}|${images.map((i) => i.data.length + i.data.slice(0, 64)).join(',')}`);
-
-  const reply = (await browser.runtime.sendMessage({ type: 'ANALYZE', payload, cacheKey } satisfies ExtMessage)) as AnalyzeReply;
-  if (!reply?.ok) {
-    badge.update({ level: 'unknown' });
-    return;
-  }
-
-  const r = reply.result;
-  const view: BadgeView = {
-    level: r.risk_level,
-    score: r.risk_score,
-    category: r.category,
-    reasons: r.reasons,
-    advice: r.advice,
-    requestId: r.request_id,
-    contentHash: cacheKey,
-    flaggedUrls: r.url_analysis.filter((u) => u.risk_level !== 'safe').map((u) => u.url),
-  };
-  if (r.risk_level === 'safe' && !settings.showSafeBadge) {
-    badge.remove();
-    return;
-  }
-  badge.update(view);
-  if (r.risk_level === 'dangerous') highlightDanger(m.element);
-  if (view.flaggedUrls?.length) guardLinks(m.element, view.flaggedUrls);
 }

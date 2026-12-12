@@ -89,11 +89,22 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
       schedule();
       observer = new MutationObserver((mutations) => {
         for (const m of mutations) {
-          if (m.addedNodes.length) queueForPreview(c, [...m.addedNodes]);
+          if (m.type === 'childList' && m.addedNodes.length) {
+            queueForPreview(c, [...m.addedNodes]);
+          } else if (m.type === 'attributes' && m.target instanceof HTMLImageElement) {
+            // Ảnh E2EE thường được giải mã bất đồng bộ rồi mới gán src="blob:..."
+            const msgEl = adapter.findMessageElements(c).find((el) => el.contains(m.target)) ??
+              adapter.findMessageElements(c).at(-1);
+            if (msgEl) {
+              delete msgEl.dataset.scamshieldChecked;
+              pending.add(msgEl);
+              previewPending.add(msgEl);
+            }
+          }
         }
         if (pending.size || previewPending.size) schedule();
       });
-      observer.observe(c, { childList: true, subtree: true });
+      observer.observe(c, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
       return true;
     };
     if (!tryAttach()) {

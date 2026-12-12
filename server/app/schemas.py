@@ -18,8 +18,6 @@ class ImageIn(BaseModel):
 
 class ClientInfo(BaseModel):
     version: str = "0.0.0"
-    mode: Literal["prefilter", "all"] = "prefilter"
-    prefilter_score: float | None = None
 
 
 class AnalyzeRequest(BaseModel):

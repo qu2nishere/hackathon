@@ -1,6 +1,6 @@
 export const CLIENT_VERSION = '0.1.0';
 export const DEFAULT_SERVER_URL: string = import.meta.env.WXT_SERVER_URL ?? 'http://localhost:8000';
-export const CLIENT_API_KEY: string = import.meta.env.WXT_API_KEY ?? 'dev-key-123';
+export const CLIENT_API_KEY: string = import.meta.env.WXT_API_KEY ?? '';
 
 export const PLATFORM_MATCHES = [
   'https://chat.zalo.me/*',
@@ -19,16 +19,12 @@ export const CONTAINER_MAX_RETRIES = 30;
 
 // Trích xuất
 export const MAX_TEXT_LENGTH = 5000;
-export const MIN_TEXT_LENGTH_ALL_MODE = 10;
 export const MAX_LINKS = 5;
 export const MAX_IMAGES = 3;
 export const MIN_IMAGE_SIDE = 80;
 export const IMAGE_MAX_EDGE = 1280;
 export const IMAGE_QUALITY = 0.8;
 export const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
-
-// Pre-filter
-export const PREFILTER_THRESHOLD = 0.2;
 
 // Mạng & cache
 export const REQUEST_TIMEOUT_MS = 8000;

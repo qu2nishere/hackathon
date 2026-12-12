@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from app.services.preprocess import remove_diacritics
+from app.services.preprocess import normalize_text, remove_diacritics
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ PAYBACK = ("toi tra", "mai tra", "gui lai", "tra lien", "gap")
 
 
 def evaluate_rules(text: str, has_links: bool = False) -> list[RuleHit]:
-    t = remove_diacritics((text or "").lower())
+    t = remove_diacritics(normalize_text(text).lower())
     money = bool(MONEY.search(t))
     hits: list[RuleHit] = []
 

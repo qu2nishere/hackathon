@@ -10,6 +10,7 @@ from PIL import Image
 from app.schemas import AnalyzeRequest, AnalyzeResponse, ImageAnalysis, TextAnalysis
 from app.services.fusion import fuse
 from app.services.images import decode_image
+from app.services.link_extract import MAX_LINKS, extract_links, merge_links
 from app.services.qr import decode_qr, is_bank_transfer_qr
 from app.services.resources import Resources
 from app.services.rules import RuleHit, evaluate_rules
@@ -26,9 +27,11 @@ async def _analyze_image(
     ocr_text = await res.ocr.read(img)
     prob = 0.0
     hits: list[RuleHit] = []
-    if len(ocr_text) >= MIN_OCR_TEXT:
+    if res.classifier.ready and len(ocr_text) >= MIN_OCR_TEXT:
         prob = (await run_in_threadpool(res.classifier.predict, ocr_text)).scam_probability
-        hits = evaluate_rules(ocr_text)
+    ocr_links = extract_links(ocr_text)
+    if ocr_text:
+        hits = evaluate_rules(ocr_text, has_links=bool(ocr_links))
     qr_urls = [p for p in qr_payloads if p.lower().startswith(("http://", "https://"))]
     if qr_urls:
         hits.append(RuleHit("IMAGE_QR_LINK", "Ảnh chứa mã QR dẫn tới một đường link", 0.1))
@@ -37,13 +40,14 @@ async def _analyze_image(
     analysis = ImageAnalysis(
         index=idx, ocr_text=ocr_text, qr_payloads=qr_payloads, scam_probability=round(prob, 3)
     )
-    return analysis, hits, qr_urls
+    return analysis, hits, qr_urls + ocr_links
 
 
 async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     t0 = time.perf_counter()
     request_id = str(uuid.uuid4())
-    text = req.text.strip()
+    text = req.text
+    links = merge_links(req.links, text)
     images = [decode_image(i) for i in req.images]
     model_ready = res.classifier.ready
     model_version = res.classifier.version if model_ready else RULES_ONLY_VERSION
@@ -53,19 +57,20 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
 
     text_result, url_results, *image_results = await asyncio.gather(
         text_task(),
-        res.url_checker.check_many(req.links),
+        res.url_checker.check_many(links),
         *(_analyze_image(i, img, res) for i, img in enumerate(images)),
     )
 
-    rule_hits = evaluate_rules(text, has_links=bool(req.links)) if text else []
+    rule_hits = evaluate_rules(text, has_links=bool(links)) if text else []
     image_analyses: list[ImageAnalysis] = []
     qr_urls: list[str] = []
     for analysis, hits, urls in image_results:
         image_analyses.append(analysis)
         rule_hits += hits
         qr_urls += urls
-    if qr_urls:
-        url_results += await res.url_checker.check_many([u for u in qr_urls if u not in req.links])
+    extra = [u for u in dict.fromkeys(qr_urls) if u not in links][: MAX_LINKS - len(links)]
+    if extra:
+        url_results += await res.url_checker.check_many(extra)
 
     fused = fuse(text_result, image_analyses, url_results, rule_hits, rules_only=not model_ready)
     ms = int((time.perf_counter() - t0) * 1000)
@@ -73,7 +78,7 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     # Log KHÔNG chứa nội dung tin nhắn / URL đầy đủ
     log.info(json.dumps({
         "request_id": request_id, "platform": req.platform, "has_text": bool(text),
-        "n_links": len(req.links), "n_images": len(images), "risk_level": fused.risk_level,
+        "n_links": len(links), "n_images": len(images), "risk_level": fused.risk_level,
         "risk_score": fused.risk_score, "domains": sorted({u.domain for u in url_results}),
         "model_version": model_version, "processing_ms": ms,
     }))

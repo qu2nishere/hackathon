@@ -12,12 +12,12 @@ describe('telegram adapter (Web K)', () => {
     document.body.innerHTML = FIXTURE_K;
     window.history.pushState({}, '', '/k/');
   });
-  it('parse tin đến, bỏ giờ gửi, lấy link', () => {
+  it('parse tin đến, bỏ giờ gửi, giữ link dạng chữ', () => {
     const [incoming, outgoing] = telegramAdapter.findMessageElements(document.body);
     const m = telegramAdapter.parse(incoming!)!;
     expect(m.isIncoming).toBe(true);
     expect(m.text).toBe('Vào vietcornbank.top xác minh gấp');
-    expect(m.links).toEqual(['https://vietcornbank.top/']);
+    expect(m.links).toEqual([]);
     expect(telegramAdapter.parse(outgoing!)!.isIncoming).toBe(false);
   });
 });
