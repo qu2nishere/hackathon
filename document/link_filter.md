@@ -15,7 +15,9 @@ Tin nhắn / chữ OCR / mã QR ─► trích link
         └─ TIN CẬY (đúng tên miền chính thức) ──────► model + luật, link không cộng điểm
 ```
 
-**Link tin cậy vẫn phải qua model.** Kẻ lừa đảo hay gửi kèm link thật, ví dụ "Chuyển phí vào STK…, xem tại vietcombank.com.vn".
+**Link chính thức được cắt khỏi tin trước khi vào model.** Nếu để lại, link sẽ thành `urltoken` và tự nó đẩy điểm lừa đảo lên. Link lạ và link ở trang ai cũng đăng được (`zalo.me`, `t.me`…) vẫn giữ, vì đó là tín hiệu có ích. Luật (`rules.py`) vẫn chạy trên tin gốc. Tin chỉ có mỗi link chính thức thì không cần chạy model, `text_analysis = null`.
+
+**Tin có link tin cậy vẫn phải qua model.** Kẻ lừa đảo hay gửi kèm link thật, ví dụ "Chuyển phí vào STK…, xem tại vietcombank.com.vn".
 
 ## 2. Danh sách tên miền
 File `server/app/data/ten_mien_tin_nhiem.csv`, 15.062 tên miền (3.215 đuôi `.vn`). Cột `muc` quyết định cách dùng:

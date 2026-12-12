@@ -10,7 +10,7 @@ from PIL import Image
 from app.schemas import AnalyzeRequest, AnalyzeResponse, ImageAnalysis, TextAnalysis
 from app.services.fusion import fuse
 from app.services.images import decode_image
-from app.services.link_extract import MAX_LINKS, extract_links, merge_links
+from app.services.link_extract import MAX_LINKS, extract_links, merge_links, remove_links
 from app.services.qr import decode_qr, is_bank_transfer_qr
 from app.services.resources import Resources
 from app.services.rules import RuleHit, evaluate_rules
@@ -29,6 +29,12 @@ def _has_unofficial_link(links: list[str], res: Resources) -> bool:
     return any("WHITELISTED" not in u.flags for u in res.url_checker.scan(links))
 
 
+def _model_text(text: str, res: Resources) -> str:
+    """Text for the model without official links: the link filter already cleared them, and the
+    `urltoken` they would become raises the scam score. Other links stay, they are a useful signal."""
+    return remove_links(text, lambda url: "WHITELISTED" in res.url_checker.scan([url])[0].flags)
+
+
 async def _analyze_image(
     idx: int, img: Image.Image, res: Resources
 ) -> tuple[ImageAnalysis, list[RuleHit], list[str]]:
@@ -40,8 +46,9 @@ async def _analyze_image(
     blocked = blocked or _has_dangerous_link(ocr_links, res)
     prob = 0.0
     hits: list[RuleHit] = []
-    if not blocked and res.classifier.ready and len(ocr_text) >= MIN_OCR_TEXT:
-        prob = (await run_in_threadpool(res.classifier.predict, ocr_text)).scam_probability
+    model_text = _model_text(ocr_text, res)
+    if not blocked and res.classifier.ready and len(model_text) >= MIN_OCR_TEXT:
+        prob = (await run_in_threadpool(res.classifier.predict, model_text)).scam_probability
     if ocr_text:
         hits = evaluate_rules(ocr_text, has_links=_has_unofficial_link(ocr_links, res))
     if qr_urls:
@@ -64,7 +71,10 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     model_version = res.classifier.version if model_ready else RULES_ONLY_VERSION
 
     async def text_task():
-        return await run_in_threadpool(res.classifier.predict, text) if text and model_ready else None
+        model_text = _model_text(text, res)
+        if not model_ready or not model_text:  # nothing left when the message is only an official link
+            return None
+        return await run_in_threadpool(res.classifier.predict, model_text)
 
     # Layer 1: link scan. An obviously fake link settles the message, so the model and OCR are skipped.
     scanned = res.url_checker.scan(links)

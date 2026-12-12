@@ -56,11 +56,12 @@ def test_broken_url_does_not_crash(url_checker):
 
 @pytest.fixture
 def model_calls(client, monkeypatch):
+    """Texts given to the model."""
     from app.main import app
 
     classifier, calls = app.state.resources.classifier, []
     original = classifier.predict
-    monkeypatch.setattr(classifier, "predict", lambda text: calls.append(1) or original(text))
+    monkeypatch.setattr(classifier, "predict", lambda text: calls.append(text) or original(text))
     return calls
 
 
@@ -97,13 +98,13 @@ def test_fake_link_also_skips_ocr(client, model_calls, monkeypatch):
 ])
 def test_everything_else_reaches_the_model(client, model_calls, text):
     body = analyze(client, text=text)
-    assert model_calls == [1] and body["text_analysis"] is not None
+    assert len(model_calls) == 1 and body["text_analysis"] is not None
     assert body["risk_level"] == "safe"
 
 
 def test_scam_text_with_a_real_link_is_still_caught(client, model_calls):
     body = analyze(client, text="Đọc mã OTP giúp mình, xem tại https://vietcombank.com.vn")
-    assert model_calls == [1] and body["risk_level"] == "dangerous"
+    assert len(model_calls) == 1 and body["risk_level"] == "dangerous"
 
 
 def test_bank_name_with_its_own_link_is_not_impersonation(client):
@@ -112,6 +113,23 @@ def test_bank_name_with_its_own_link_is_not_impersonation(client):
 
     assert "RULE_IMPERSONATION" not in codes("https://vietcombank.com.vn")
     assert "RULE_IMPERSONATION" in codes("https://quanan.com")
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Xem lãi suất ở https://vietcombank.com.vn/lai-suat nhé", "Xem lãi suất ở  nhé"),
+    ("Đọc ở bocongan.gov.vn.", "Đọc ở ."),
+    ("Quán này https://quanan.com ngon", "Quán này https://quanan.com ngon"),  # unknown site
+    ("Vào nhóm zalo.me/g/abc nhé", "Vào nhóm zalo.me/g/abc nhé"),  # anyone can open a group
+    ("Gửi mail cho a@vietcombank.com.vn", "Gửi mail cho a@vietcombank.com.vn"),
+])
+def test_only_official_links_are_cut_before_the_model(client, model_calls, text, expected):
+    analyze(client, text=text)
+    assert model_calls == [expected]
+
+
+def test_message_with_only_an_official_link_is_safe(client, model_calls):
+    body = analyze(client, text="https://vietcombank.com.vn")
+    assert model_calls == [] and body["risk_level"] == "safe" and body["text_analysis"] is None
 
 
 def test_fake_link_inside_an_image_skips_the_model(client, model_calls, monkeypatch):
