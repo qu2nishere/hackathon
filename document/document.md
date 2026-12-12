@@ -1,7 +1,7 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 2.0 — 12/12/2026
+> **Phiên bản tài liệu:** 2.1 — 12/12/2026
 > **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
@@ -618,7 +618,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 
 ### 8.1. Khởi động
 1. Đọc cấu hình từ `.env` (mục 8.9).
-2. Tải `model.onnx` + tokenizer từ Hugging Face Hub (`HF_MODEL_REPO`) vào `server/models/` nếu chưa có; nạp vào ONNX Runtime session.
+2. Nạp model văn bản từ `server/models/` (ONNX + tokenizer, hoặc `baseline.joblib`; thứ tự theo `MODEL_BACKEND`). Model được tải trước bằng `scripts/pull_model.py` theo tag `HF_MODEL_REVISION`; chỉ tải lúc khởi động khi `HF_DOWNLOAD_ON_START=true`, và tải lỗi không chặn việc nạp file có sẵn. Đọc `manifest.json`, cảnh báo nếu lệch `preprocess_version`/`sklearn_version`. Chi tiết: `document/model-sync.md`.
 3. Nạp OCR: CRAFT + VietOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
 4. Nạp danh sách `ten_mien_tin_nhiem.csv`, `blacklist_domains.txt`, `shorteners.txt`.
 5. `GET /health` chỉ trả `model_loaded: true` khi bước 2 xong.
@@ -670,7 +670,8 @@ input
 ### 8.5. Text classifier (`text_classifier.py`)
 - Đầu vào: chuỗi đã tiền xử lý, cắt `max_length=256` token.
 - Đầu ra: `scam_probability` (softmax lớp nhị phân) và `category` + `category_confidence` (đầu phân loại đa lớp, nếu model có 2 đầu; nếu chỉ có 1 đầu nhị phân thì `category` lấy từ luật).
-- Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng.
+- Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng. `MODEL_BACKEND=baseline` đảo thứ tự (baseline trước, ONNX dự phòng).
+- File ONNX: `model.onnx` = INT8 (theo `export_onnx.py`), `model_fp32.onnx` = FP32 (`ONNX_PRECISION=fp32`). Đuôi `-int8`/`-fp32` của `model_version` lấy theo file thực sự được nạp.
 
 ### 8.6. Luật phía server (`rules.py`)
 Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống (client không còn bộ lọc riêng). Luật chạy trên văn bản đã chuẩn hoá chống lách và bỏ dấu, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
@@ -724,9 +725,14 @@ risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 -
 ### 8.9. Cấu hình (`.env.example`)
 ```
 APP_ENV=dev
-HF_MODEL_REPO=<org>/phobert-scam-vi
+HF_MODEL_REPO=morex3/scamshield-vi-model
+HF_MODEL_REVISION=        # tag, vd v3
 HF_TOKEN=
+HF_DOWNLOAD_ON_START=false
 MODEL_DIR=./models
+BASELINE_PATH=./models/baseline.joblib
+MODEL_BACKEND=auto        # auto | onnx | baseline
+ONNX_PRECISION=int8       # int8 | fp32
 MAX_SEQ_LEN=256
 OCR_ENABLED=true
 OCR_LAZY=true
@@ -760,10 +766,15 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY scripts ./scripts
+COPY models ./models                    # model tải sẵn bằng scripts/pull_model.py (.dockerignore bỏ model_fp32.onnx)
+ARG HF_MODEL_REPO=""
+ARG HF_MODEL_REVISION=""
+RUN if [ -n "$HF_MODEL_REPO" ]; then python scripts/pull_model.py --repo "$HF_MODEL_REPO" --revision "$HF_MODEL_REVISION" --no-check; fi
 ENV PORT=7860
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 ```
-(Hugging Face Spaces dùng cổng 7860; Render dùng biến `PORT`.)
+(Rút gọn; bản đầy đủ có thêm OCR trong `server/Dockerfile`. Hugging Face Spaces dùng cổng 7860; Render dùng biến `PORT`.)
 
 ---
 
@@ -836,8 +847,9 @@ CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 1. `optimum-cli export onnx --model <checkpoint> --task text-classification onnx/`
 2. Lượng tử hoá động INT8 (`onnxruntime.quantization.quantize_dynamic`).
 3. Kiểm tra: kết quả ONNX vs PyTorch chênh lệch xác suất < 0.02 trên 100 mẫu.
-4. Đẩy lên Hugging Face Hub: `model.onnx`, tokenizer, `config.json`, `labels.json`, `preprocess_version.txt`, `MODEL_CARD.md`.
-5. Đặt tên phiên bản: `phobert-scam-v<major>.<minor>-int8`.
+4. Đẩy lên Hugging Face Hub bằng `training/scripts/publish_model.py`: một commit gồm `manifest.json`, `model.onnx` (INT8), `model_fp32.onnx`, tokenizer, `config.json`, `labels.json`, `preprocess_config.json`, `baseline.joblib`, metrics của đúng bản đó; sau đó gắn tag `v<n>`. Server ghim tag này. Chi tiết: `document/model-sync.md`.
+5. Đặt tên phiên bản trong manifest **không kèm** đuôi độ chính xác: `visobert-scam-v<major>[.<minor>]`; server tự thêm `-int8`/`-fp32`.
+6. Baseline lưu bằng scikit-learn đúng bản server ghim (`server/requirements.txt`, hiện 1.8.x).
 
 ### 9.10. `MODEL_CARD.md` phải có
 Dữ liệu (số mẫu, nguồn, tỉ lệ), tiền xử lý, siêu tham số, kết quả test, ngưỡng đã chọn, hạn chế đã biết (vd. kém với tin rất ngắn, tiếng Anh), ngày huấn luyện, người thực hiện.
@@ -909,9 +921,11 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 # Extension
 cd extension && npm install && npm run dev
 
-# Server
+# Server — một lệnh (từ thư mục gốc repo): run/run_server.sh   (Windows: run\run_server.bat)
+# hoặc từng bước:
 cd server && python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && cp .env.example .env
+python scripts/pull_model.py      # tải model theo HF_MODEL_REPO/HF_MODEL_REVISION vào ./models
 uvicorn app.main:app --reload --port 8000
 # Swagger: http://localhost:8000/docs
 
@@ -1057,6 +1071,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 ## 18. Nhật ký thay đổi
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
+| 12/12/2026 | 2.1 | Claude (cho A) | Đồng bộ model qua HF Hub (`document/model-sync.md`): tách tải/nạp model, ghim tag `HF_MODEL_REVISION`, `manifest.json`, `MODEL_BACKEND`, `ONNX_PRECISION`, `scripts/pull_model.py`, `training/scripts/publish_model.py`, Docker copy model, scikit-learn 1.8. API mục 7 giữ nguyên. |
 | 12/12/2026 | 2.0.1 | Codex | Đồng bộ Side Panel và cache phiên. Bảo vệ mặc định tắt. Cấu hình còn trường `mode` cần đồng ý lại. API mục 7 giữ nguyên. |
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
 | 12/12/2026 | 2.0 | — | **Đổi kiến trúc: client mỏng, server quyết định.** Client đẩy mọi tin nhắn đến, bỏ bộ lọc từ khoá và trường `client.mode`/`client.prefilter_score`; server thêm chuẩn hoá chống lách (`PREPROCESS_VERSION = 2`), trích link từ văn bản, cache theo hash, rate limit 300/phút. ADR 004 thay ADR 003 |

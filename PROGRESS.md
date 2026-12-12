@@ -26,7 +26,10 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 
 - [x] 12/12/2026 — Vùng quét cố định 50 tin mới nhất + vạch xanh `ui/scanStartLine.ts` (bỏ kéo/dịch cửa sổ của `windowBar`). Observer chỉ gửi lại tin khi nội dung đổi (hết vòng quét liên tục do avatar/reaction). Messenger: nhận ra tin của mình khi nhãn ẩn "Bạn đã gửi" không phải heading. Vitest 33 đạt.
 
+- [x] 12/12/2026 — Đồng bộ model qua HF Hub (`document/model-sync.md`). Server tách tải/nạp model, ghim tag `HF_MODEL_REVISION`, đọc `manifest.json`, chọn `MODEL_BACKEND`/`ONNX_PRECISION`, nhãn `-int8`/`-fp32` theo file được nạp; `scripts/pull_model.py`; Dockerfile copy `models/`; scikit-learn 1.8. Nhóm model có `training/scripts/publish_model.py`. Pytest 121 đạt, 2 bỏ qua; Ruff đạt.
+
 ## Đang làm
+- [ ] A — chạy `python scripts/pull_model.py` trên máy (môi trường của Claude bị chặn huggingface.co), xác nhận `/health` và `tests/test_golden.py`.
 - [ ] A — BE-15 cache server theo hash, loại dữ liệu nhạy cảm.
 - [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
@@ -35,6 +38,8 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - (none)
 
 ## Điểm đồng bộ
+- **Nhóm model → A:** đẩy bản mới bằng `training/scripts/publish_model.py` (có `manifest.json` + tag `vN`), baseline lưu bằng scikit-learn 1.8.x, metrics phải đúng bản đang đẩy. Repo hiện (v1) chưa có tag/manifest; `model_version.txt` ghi nhầm `-fp32`.
+- **A ↔ nhóm model:** chốt dùng viSoBERT hay baseline khi demo (`MODEL_BACKEND`); theo `final_test_metrics.json` baseline v3 báo nhầm ít hơn.
 - **A → nhóm model (GẤP):** `PREPROCESS_VERSION` lên `"2"` (thêm `normalize_text`). Model train trên bản 1 phải train lại.
 - A ↔ nhóm model: nhóm model dùng **`server/app/services/preprocess.py`** (không viết bản riêng). File giao: `model.onnx`/`model.int8.onnx`, tokenizer, `preprocess_config.json`, `labels.json`, `model_version.txt` (hoặc `baseline.joblib`).
 - A → B: URL server sau khi deploy.
