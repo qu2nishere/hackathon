@@ -29,6 +29,15 @@ class _LogitsOnlyWrapper(torch.nn.Module):
         self.model = model
 
     def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        # Bypass transformers 5.x masking_utils dynamic Python branches for clean ONNX tracing
+        if hasattr(self.model, "roberta") and hasattr(self.model, "classifier"):
+            embedding_output = self.model.roberta.embeddings(input_ids=input_ids)
+            extended_mask = (1.0 - attention_mask[:, None, None, :].to(embedding_output.dtype)) * (-10000.0)
+            encoder_outputs = self.model.roberta.encoder(
+                embedding_output, attention_mask=extended_mask
+            )
+            sequence_output = encoder_outputs[0]
+            return self.model.classifier(sequence_output)
         return self.model(input_ids=input_ids, attention_mask=attention_mask).logits
 
 
@@ -67,6 +76,7 @@ def export_and_verify(
     model.to("cpu")
 
     wrapper = _LogitsOnlyWrapper(model)
+    wrapper.eval()
     # Note: XLM-RoBERTa/viSoBERT uses pad_token_id=1, so dummy_ids must NOT be all ones.
     # Include both non-padded and padded rows so dynamic masking traces cleanly.
     dummy_ids = torch.tensor(
@@ -112,11 +122,12 @@ def export_and_verify(
     except Exception:
         quant_input = fp32_path
 
-    # Quantize only MatMul/Gemm with QUInt8 (best accuracy/speed tradeoff on CPU)
+    # Quantize encoder MatMul per-channel with QUInt8 (keep small classifier Gemm in FP32 for accuracy)
     quantize_dynamic(
         model_input=str(quant_input),
         model_output=str(int8_path),
-        op_types_to_quantize=["MatMul", "Gemm"],
+        op_types_to_quantize=["MatMul"],
+        per_channel=True,
         weight_type=QuantType.QUInt8,
     )
     if prep_path.exists():
@@ -161,6 +172,7 @@ def export_and_verify(
     ort_probs = []
     latencies_ms = []
 
+    model.eval()
     with torch.no_grad():
         for text in sample_texts:
             enc = tokenizer(

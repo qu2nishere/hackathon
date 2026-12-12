@@ -25,6 +25,14 @@ _EXTERNAL_TOKEN_MAP = {
     "[BANK_ACC]": " accounttoken ",
     "[ACCOUNT]": " accounttoken ",
     "[MONEY]": " moneytoken ",
+    # Neutral natural replacements for SMS-only placeholders so models do not
+    # overfit on SMS anonymization artifacts absent in live chat messages.
+    "[NUMBER]": " 1234 ",
+    "[TIME]": " 10:00 ",
+    "[DATE]": " 12/12 ",
+    "[NAME]": " bạn ",
+    "[POINT]": " 100 ",
+    "[EMAIL]": " email ",
 }
 
 _EXTERNAL_TOKEN_RE = re.compile(

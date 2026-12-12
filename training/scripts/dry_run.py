@@ -279,7 +279,7 @@ def main() -> int:
             ]
         )
 
-        # 5. Train viSoBERT (dry-run 2 steps)
+        # 5. Train viSoBERT (dry-run: 2 steps for tiny offline, 15 steps for real visobert)
         visobert_cmd = [
             sys.executable,
             str(SCRIPTS_DIR / "train_visobert.py"),
@@ -294,7 +294,7 @@ def main() -> int:
             "--max-length",
             "64",
             "--max-steps",
-            "2",
+            "15" if args.use_real_visobert else "2",
         ]
         if not args.use_real_visobert:
             visobert_cmd.append("--tiny-offline-test")

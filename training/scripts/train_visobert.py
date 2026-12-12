@@ -9,7 +9,10 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+import os
 from pathlib import Path
+
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 import numpy as np
 import pandas as pd
