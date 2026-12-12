@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     model_backend: Literal["auto", "onnx", "baseline"] = "auto"
     onnx_precision: Literal["int8", "fp32"] = "int8"
     max_seq_len: int = 256
+    ai_image_enabled: bool = True  # CLIP: ảnh có do AI tạo không (models/ai_image/ai_image.onnx)
+    ai_image_threshold: float = 0.0  # >0 = ghi đè ngưỡng trong ai_image_meta.json
     ocr_enabled: bool = True
     ocr_lazy: bool = True
     ocr_min_confidence: float = 0.5

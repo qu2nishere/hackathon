@@ -119,8 +119,8 @@ python training/scripts/publish_model.py --onnx-dir training/outputs/visobert_v3
 # đẩy thật (cần token Write: `hf auth login` hoặc biến HF_TOKEN)
 python training/scripts/publish_model.py ... --tag v3
 ```
-Script tạo `manifest.json`, đẩy tất cả trong **một commit**, xoá file model/metadata cũ không còn dùng (giữ
-`README.md`, `.gitattributes`), rồi gắn tag. Tag đã tồn tại thì báo lỗi; dùng `--force-tag` nếu thật sự muốn dời tag.
+Script tạo `manifest.json`, đẩy tất cả trong **một commit**, xoá file model/metadata cũ không còn dùng **ở thư mục gốc**
+(giữ `README.md`, `.gitattributes` và các thư mục con như `ai_image/`), rồi gắn tag. Tag đã tồn tại thì báo lỗi; dùng `--force-tag` nếu thật sự muốn dời tag.
 Sau đó nhắn người làm server: tag mới + tóm tắt metrics.
 
 ### 3.3. `manifest.json` (schema 1)

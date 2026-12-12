@@ -7,7 +7,7 @@ export const PLATFORM_MATCHES = [
   'https://*.facebook.com/*',
   'https://messenger.com/*',
   'https://*.messenger.com/*',
-  'https://web.telegram.org/*',
+  'https://www.instagram.com/*',
   'https://discord.com/*',
 ];
 
@@ -28,6 +28,9 @@ export const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
 
 // Mạng & cache
 export const REQUEST_TIMEOUT_MS = 8000;
+// The server reads text in each image (OCR, up to OCR_TIMEOUT_S = 8 s, images one at a time) and loads
+// the OCR model on first use: give a request with images more time, and never retry it on a timeout.
+export const IMAGE_TIMEOUT_MS = 12_000;
 export const RETRY_DELAY_MS = 3000;
 export const RATE_LIMIT_PAUSE_MS = 30_000;
 export const CACHE_TTL_MS = 6 * 60 * 60 * 1000;

@@ -27,8 +27,15 @@ def test_validation_error_hides_input(client):
 
 def test_text_only_url_without_client_filter(rules_only_client):
     body = rules_only_client.post("/v1/analyze", json={
-        "platform": "telegram", "text": "shopee-quatang[.]xyz", "links": [],
+        "platform": "instagram", "text": "shopee-quatang[.]xyz", "links": [],
         "client": {"version": "0.1.0"},
     }).json()
     assert body["risk_level"] == "dangerous"
     assert body["url_analysis"][0]["domain"] == "shopee-quatang.xyz"
+
+
+def test_telegram_is_no_longer_a_platform(client):
+    """Telegram was replaced by Instagram (document.md 7.1, v2.4)."""
+    r = client.post("/v1/analyze", json={"platform": "telegram", "text": "xin chào"})
+    assert r.status_code == 422
+    assert client.post("/v1/analyze", json={"platform": "instagram", "text": "xin chào"}).status_code == 200

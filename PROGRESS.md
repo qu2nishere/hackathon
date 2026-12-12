@@ -30,6 +30,9 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 
 - [x] 12/12/2026 17:45 — Server **tự cập nhật model** theo commit mới nhất trên `main` (`HF_AUTO_UPDATE_MINUTES=10`, `app/services/model_updater.py`), đổi model không cần restart, bản lỗi thì giữ bản cũ. Nhận diện INT8/FP32 bằng nội dung file ONNX (repo đang để FP32 v3 dưới tên `model.onnx`). `scripts/model_status.py`. Pytest 168 đạt.
 
+- [x] 12/12/2026 20:20 — **3 báo cáo trong /v1/analyze** (`text_report`, `image_reports`, `link_report`, document.md 7.1 v2.2): link → `urltoken` trước mô hình (cả link viết né), CLIP nhận diện ảnh do AI tạo (`app/services/ai_image.py`, tín hiệu phụ 0.1), nguồn gốc từng link (tin nhắn / ảnh n). Extension hiển thị 3 báo cáo (`AnalysisReport.tsx`), chờ 8 s + 12 s/ảnh, cache không lưu nội dung. `run/run_server.sh --ocr` cài OCR. Pytest 209 đạt, Vitest 47 đạt, tsc + build đạt.
+- [x] 12/12/2026 20:35 — Bỏ cơ chế "link giả mạo thì bỏ qua model/OCR": link luôn được bóc ra (`urltoken` trong văn bản, giám định ở `link_report`), viSoBERT/OCR/CLIP luôn chạy; link giả mạo chỉ quyết định kết luận chung. Cập nhật `document/link_filter.md`. Pytest 210 đạt.
+
 ## Đang làm
 - [ ] A — chạy `python scripts/pull_model.py` trên máy (môi trường của Claude bị chặn huggingface.co), xác nhận `/health` và `tests/test_golden.py`.
 - [ ] A — BE-15 cache server theo hash, loại dữ liệu nhạy cảm.
@@ -57,6 +60,9 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 3. A: Dockerfile + deploy HTTPS (BE-07)
 
 ## Ghi chú cho phiên sau
+- 12/12/2026 — Claude (cho A): **thay Telegram bằng Instagram Direct** (document.md v2.4). Adapter Instagram riêng, viết theo DOM thật (`tests/fixtures/instagram.html`): khung `IGDMessagesList`, tin `role=article`, chữ `role=presentation`, tin nhận = có ô avatar trước bong bóng. Chưa thấy tin ảnh thật và chat nhóm trong mẫu. API: `platform` không còn `telegram` (422). Test observer/pipeline chuyển sang cấu trúc Zalo (`tests/zaloRow.ts`). `document/codebase.md` (bản dựng ban đầu) vẫn còn code Telegram cũ.
+- 12/12/2026 — Claude (cho A): sửa adapter Zalo theo DOM thật của chat.zalo.me (`tests/fixtures/zalo.html`, dựng lại từ khung cấu trúc không có chữ). Mỗi tin chỉ đọc 1 lần (`message-content-view`), bỏ thanh cảm xúc (`/-strong`, `:>`…), giờ gửi, avatar; tin nhận = `data-id*="ReceivedMsg"`. Chưa thấy tin của mình và sticker trong mẫu: tin không đánh dấu "Received" được coi là của mình. Script lấy khung DOM: `extension/scripts/dom-skeleton.js`.
+- 12/12/2026 — Claude (cho A): quét extension + server thật. Sửa (1) đoạn chat dài làm chìm tin lừa đảo: chấm theo từng tin/nhóm 3 tin (`text_windows.py`), 38 tin + 1 tin lừa đảo từ 0.04 lên 0.92, chat thường vẫn an toàn; (2) link lạ hiện "Chưa xác minh" + lý do thay vì "An toàn" (`verified`). Còn mở: `pyzbar_unavailable` trên Mac (cần `brew install zbar`), HF trả 429 khi kiểm tra bản mới, WHOIS không trả tuổi tên miền cho tên miền lạ.
 - 12/12/2026 — Codex kiểm thử bằng DOM mô phỏng cho Telegram K/A, Discord và Messenger. Chưa kiểm tra trên trang thật. Discord mặc định bỏ qua tin khi không xác định được tài khoản hoặc tác giả. Cần kiểm tra tên hiển thị và biệt danh trên từng máy chủ Discord.
 - Nạp extension/dist trong Chrome, chạy server cùng phiên bản, xác nhận lại quyền, bật bảo vệ trong Side Panel. Kiểm tra tin ngắn, link dạng chữ, ảnh tải muộn, tin của mình, đổi cuộc trò chuyện, rút quyền và mất kết nối.
 - Chưa có model: `/health` báo `model_loaded: false`, `/v1/analyze` trả `model_version: "rules-only"`. Ở chế độ này tin lừa đảo chỉ có chữ chỉ lên tới "Đáng ngờ".

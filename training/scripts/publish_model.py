@@ -32,8 +32,14 @@ ONNX_FILES = (
     "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model",
     "vocab.txt", "onnx_verify.json",
 )
-# Remote files of an older version that must not survive next to the new one.
+# Remote files of an older text-model version that must not survive next to the new one. Only files at the
+# repo root: sub-folders hold other models (ai_image/ = CLIP AI-image detector) and are never touched.
 STALE_PATTERNS = (".onnx", ".joblib", ".json", ".txt", ".model")
+
+
+def stale_files(remote: list[str], uploaded: set[str]) -> list[str]:
+    return [f for f in remote if "/" not in f and f.endswith(STALE_PATTERNS)
+            and f not in uploaded and f != "manifest.json"]
 
 
 def _version(module: str) -> str | None:
@@ -125,8 +131,7 @@ def main() -> int:
     manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode()
     ops: list = [CommitOperationAdd("manifest.json", manifest_bytes)]
     ops += [CommitOperationAdd(name, str(path)) for name, path in files.items()]
-    ops += [CommitOperationDelete(f) for f in remote
-            if f.endswith(STALE_PATTERNS) and f not in files and f != "manifest.json"]
+    ops += [CommitOperationDelete(f) for f in stale_files(remote, set(files))]
     commit = api.create_commit(args.repo, operations=ops,
                                commit_message=f"{args.model_version} ({args.tag})")
     if args.force_tag:

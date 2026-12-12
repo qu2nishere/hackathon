@@ -17,3 +17,8 @@ it.each(['http://example.org', 'http://localhost.example.org', 'https://user:pas
     await expect(saveSettings({ serverUrl })).rejects.toThrow();
   },
 );
+
+it('drops Telegram from saved settings and turns Instagram on, keeping the other choices', async () => {
+  await fakeBrowser.storage.local.set({ settings: { platforms: { zalo: false, messenger: true, telegram: true, discord: false } } });
+  expect((await getSettings()).platforms).toEqual({ zalo: false, messenger: true, instagram: true, discord: false });
+});

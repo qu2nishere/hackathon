@@ -3,13 +3,15 @@
 > Ngày 12/12/2026 · Trạng thái: **đã code vào server** · Liên quan: BE-13, BE-14, `document.md` mục 8.2
 
 ## 1. Ý tưởng
-Tin có link thì quét link trước. Link chắc chắn giả mạo → báo **Nguy hiểm** ngay, không chạy model. Còn lại mới chạy model.
+Mọi link được **bóc ra khỏi văn bản**: phần chữ (link thay bằng `urltoken`) luôn đưa vào model, còn link được quét và giám định tên miền riêng trong báo cáo link (`link_report`, `document.md` mục 7.1). Link chắc chắn giả mạo làm **kết luận chung** là **Nguy hiểm**, nhưng không còn bỏ qua model hay OCR (cập nhật 12/12/2026, v2.2).
+
+Ví dụ: `truy cập ngay: https://abc-qua.xyz` → model đọc `truy cập ngay: urltoken`, link `https://abc-qua.xyz` xuống báo cáo link.
 
 ```
 Tin nhắn / chữ OCR / mã QR ─► trích link
    ├─ không có link ───────────────────────────────► model + luật
    └─ có link ─► quét từng link
-        ├─ CHẶN   (giả mạo rõ, nằm trong blacklist) ► NGUY HIỂM, bỏ qua model
+        ├─ CHẶN   (giả mạo rõ, nằm trong blacklist) ► model + luật vẫn chạy; kết luận chung NGUY HIỂM
         ├─ NGHI   (có dấu hiệu, chưa đủ chắc) ──────► model + luật, cộng điểm rủi ro của link
         ├─ LẠ     (không có dấu hiệu gì) ───────────► model + luật
         └─ TIN CẬY (đúng tên miền chính thức) ──────► model + luật, link không cộng điểm
@@ -20,10 +22,10 @@ Tin nhắn / chữ OCR / mã QR ─► trích link
 | Link | Ví dụ | Đưa vào model |
 |---|---|---|
 | Chính thức hoặc phổ biến, quét tĩnh không thấy gì lạ | `shopee.vn`, `foody.vn`, `youtube.com` | Cắt |
-| Link rút gọn, trang dựng web miễn phí | `bit.ly`, `abc.weebly.com`, `abc.vercel.app` | Giữ |
-| Không có trong danh sách | `tiemhoa-quan3.com` | Giữ |
+| Link rút gọn, trang dựng web miễn phí | `bit.ly`, `abc.weebly.com`, `abc.vercel.app` | Thay bằng `urltoken` |
+| Không có trong danh sách, hoặc giả mạo | `tiemhoa-quan3.com`, `vietc0mbank.com` | Thay bằng `urltoken` |
 
-Cắt không có nghĩa là trang đó an toàn tuyệt đối: link vẫn được quét và cộng điểm như bình thường, luật (`rules.py`) vẫn chạy trên tin gốc. Tin chỉ có link, không có chữ, thì không chạy model (`text_analysis = null`), phần quét link quyết định. Luật `RULE_LOGIN_BAIT` bắt kiểu "đăng nhập để bình chọn / nhận quà" kèm link không thuộc nhóm bị cắt.
+Cắt không có nghĩa là trang đó an toàn tuyệt đối: link vẫn được quét và cộng điểm như bình thường, luật (`rules.py`) vẫn chạy trên tin gốc. Tin chỉ có link, không có chữ, thì không chạy model (`text_report.skipped_reason`, `text_analysis = null`), phần quét link quyết định. Link viết né (`abc[.]xyz`, `hxxp://`, `abc dot store`) cũng được bóc ra (`link_extract.mask_links`). Luật `RULE_LOGIN_BAIT` bắt kiểu "đăng nhập để bình chọn / nhận quà" kèm link không thuộc nhóm bị cắt.
 
 **Tin có link tin cậy vẫn phải qua model.** Kẻ lừa đảo hay gửi kèm link thật, ví dụ "Chuyển phí vào STK…, xem tại vietcombank.com.vn".
 

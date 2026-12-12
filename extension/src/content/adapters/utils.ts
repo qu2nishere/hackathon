@@ -84,8 +84,8 @@ export function collectImages(el: Element, selector: string, excludeSelector?: s
 
 export function buildMessage(
   platform: Platform, el: HTMLElement, id: string | null, text: string, isIncoming: boolean, images: ImageRef[],
+  links: string[] = extractLinks(el), // adapters pass their own when the element holds UI links (story previews...)
 ): NormalizedMessage | null {
-  const links = extractLinks(el);
   if (!text.trim() && !links.length && !images.length) return null;
   // Image-only messages have no text to hash: include the image sources so two photos never share an id.
   const imageKey = text.trim() || links.length ? '' : `|${images.map((i) => i.src).join(',')}`;

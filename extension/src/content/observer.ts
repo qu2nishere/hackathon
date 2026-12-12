@@ -1,5 +1,5 @@
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
-import { CONTAINER_MAX_RETRIES, CONTAINER_RETRY_MS, DEBOUNCE_MS, INITIAL_SCAN_LIMIT } from '@/lib/constants';
+import { CONTAINER_MAX_RETRIES, CONTAINER_RETRY_MS, DEBOUNCE_MS, INITIAL_SCAN_LIMIT, MAX_IMAGES } from '@/lib/constants';
 import type { NormalizedMessage } from '@/lib/types';
 import type { PlatformAdapter } from './adapters/types';
 import { MessageMarks } from './ui/messageMarks';
@@ -24,6 +24,22 @@ export interface ObserverHandle {
   setIncluded(id: string, included: boolean): void;
   /** Same as dropping the green line at viewport Y. */
   moveStartTo(clientY: number): void;
+}
+
+/**
+ * Ids of photo-only messages that would go past MAX_IMAGES, walking from the line down. Messages with text or
+ * links always count (their text is sent; extra photos are dropped by the payload builder).
+ */
+export function imageOverflow(msgs: NormalizedMessage[], max = MAX_IMAGES): Set<string> {
+  const over = new Set<string>();
+  let used = 0;
+  for (const m of msgs) {
+    if (!m.images.length) continue;
+    const photoOnly = !m.text.trim() && !m.links.length;
+    if (photoOnly && used >= max) over.add(m.id);
+    else used += m.images.length;
+  }
+  return over;
 }
 
 /** Index of the first message to read: the `limit`-th newest message. */
@@ -74,6 +90,17 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
   };
 
   const included = () => [...store.values()].map((e) => e.msg).filter((m) => !excluded.has(m.id));
+  const photoOnly = (m: NormalizedMessage) => m.images.length > 0 && !m.text.trim() && !m.links.length;
+  const imagesUsed = () => included().reduce((n, m) => n + m.images.length, 0);
+  /**
+   * Only MAX_IMAGES photos go to the Side Panel. Photo-only messages past the limit (walking down from the line)
+   * start unticked, like a message the user left out. Unticking a photo never ticks another one: the user picks.
+   */
+  const enforceImageLimit = () => {
+    for (const id of imageOverflow(included())) excluded.add(id);
+  };
+  /** Unticked photo-only message that cannot be ticked now: the limit is reached. */
+  const isLimited = (m: NormalizedMessage) => excluded.has(m.id) && photoOnly(m) && imagesUsed() >= MAX_IMAGES;
 
   /** One tick circle per collected (incoming) row from the line down; none above the line or on own rows. */
   const syncMarks = (allEls: HTMLElement[], parsed: (NormalizedMessage | null)[], fromIdx: number) => {
@@ -84,14 +111,15 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
         if (!m?.isIncoming || !store.has(m.id)) continue;
         const row = findFullWidthRow(allEls[i]!, container);
         keep.add(row);
-        marks.ensure(row, m.id, !excluded.has(m.id), allEls[i]!);
+        marks.ensure(row, m.id, !excluded.has(m.id), allEls[i]!, isLimited(store.get(m.id)!.msg));
       }
     }
     marks.retain(keep);
   };
 
   const toggle = (id: string) => {
-    if (!store.has(id)) return;
+    const entry = store.get(id);
+    if (!entry || isLimited(entry.msg)) return; // limit reached: untick another photo first
     if (excluded.has(id)) excluded.delete(id);
     else excluded.add(id);
     schedule(); // refresh circles and the line count
@@ -151,6 +179,7 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
       store.set(msg.id, { msg, sig }); // Map keeps first-insertion order, so updates stay in place.
       fresh.push(msg);
     }
+    enforceImageLimit();
     if (lineEl) line.show(lineEl, container, included().length);
     else line.detach(); // start row unmounted while scrolling; never move the line elsewhere
     syncMarks(allEls, parsed, startIdx);
@@ -195,6 +224,7 @@ export function startObserver(adapter: PlatformAdapter, ctx: ContentScriptContex
     store = nextStore;
     scopeIds = nextScope;
     for (const id of [...excluded]) if (!store.has(id)) excluded.delete(id);
+    enforceImageLimit();
     startEl = allEls[newIdx]!;
     startId = target.id;
     line.show(startEl, container, included().length);

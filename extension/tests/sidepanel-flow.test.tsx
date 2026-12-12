@@ -152,27 +152,32 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
     expect(host.textContent).toContain('Đánh cắp tài khoản / OTP');
     expect(host.textContent).toContain('Yêu cầu cung cấp mã OTP hoặc mật khẩu');
 
-    // 5. Nhận tin nhắn mới đẩy tự động theo thời gian thực qua LATEST_MESSAGE_UPDATED
+    // 5. Tin mới trong cùng nền tảng (Messenger) được nạp tự động theo thời gian thực, vẫn ở trang Kiểm tra
     await act(async () => {
       vi.mocked(fakeBrowser.runtime.sendMessage).mockResolvedValueOnce({
-        ok: true, platform: 'discord', hasMessage: true,
+        ok: true, platform: 'messenger', hasMessage: true,
         text: 'Chiều nay 5h đi ăn lẩu không?', links: [], images: [],
       });
       await fakeBrowser.runtime.onMessage.trigger(
-        { type: 'LATEST_MESSAGE_UPDATED', platform: 'discord' },
+        { type: 'LATEST_MESSAGE_UPDATED', platform: 'messenger' },
         { id: fakeBrowser.runtime.id, tab: { active: true } } as never,
       );
     });
     await flushUi();
-    expect(host.textContent).toContain('Tự động nạp từ Discord');
+    expect(host.textContent).toContain('Tự động nạp từ Messenger');
     expect(host.querySelector<HTMLTextAreaElement>('#preview-text')!.value).toBe('Chiều nay 5h đi ăn lẩu không?');
 
-    // 6. Quay lại Trang 1 ("Bảo vệ") → xác nhận thống kê đã cập nhật 1 tin kiểm tra / 1 cảnh báo
-    const shieldTabBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Bảo vệ')!;
+    // 6. Chuyển sang tab của nền tảng khác (Discord) → quay về trang "Bảo vệ", không nạp tin của Discord
     await act(async () => {
-      shieldTabBtn.click();
+      vi.mocked(fakeBrowser.runtime.sendMessage).mockResolvedValueOnce({
+        ok: true, platform: 'discord', hasMessage: true, text: 'tin của Discord', links: [], images: [],
+      });
+      await fakeBrowser.tabs.onActivated.trigger({ tabId: 2, windowId: 1 });
     });
     await flushUi();
+    expect(host.querySelector('#preview-text')).toBeNull();
+    expect(host.textContent).not.toContain('tin của Discord');
+    expect(host.textContent).toContain('Đang bật bảo vệ');
     expect(host.textContent).toContain('1Đã kiểm tra');
     expect(host.textContent).toContain('1Đã cảnh báo');
   });

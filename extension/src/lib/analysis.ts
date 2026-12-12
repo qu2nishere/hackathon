@@ -45,7 +45,9 @@ async function dispatch(payload: AnalyzeRequest, server: string, key: string, ha
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0;
         if (status === 429) pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
-        if (attempt || ![0, 500, 502, 504].includes(status)) {
+        // A timeout with images means the server is still reading them: a retry would only double the work.
+        const retry = !attempt && [0, 500, 502, 504].includes(status) && !(status === 0 && payload.images.length);
+        if (!retry) {
           console.warn('[ScamShield] analyze failed', status);
           return { ok: false, error: 'ANALYZE_FAILED', status };
         }

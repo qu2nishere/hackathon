@@ -74,6 +74,41 @@ def remove_links(text: str, should_remove: Callable[[str], bool]) -> str:
     return _URL_RE.sub(replace, normalize_text(text, fold_confusables=False)).strip()
 
 
+URL_TOKEN = "urltoken"  # noqa: S105 - the token clean_text() puts in place of a URL; the text model was trained with it
+# A link, also written in the evasive forms of _DEFANG ("abc[.]xyz", "abc dot xyz", "abc . xyz", hxxp://).
+_SEP = r"(?:\.|\s*[\[\(\{]\s*(?:\.|dot|chấm)\s*[\]\)\}]\s*|\s+(?:dot|chấm)\s+|\s+\.\s+)"
+_ANY_URL_RE = re.compile(
+    rf"(?<![@\w.])((?:h(?:tt|xx)ps?://)?(?:[\w-]+{_SEP})+[\w-]{{2,}}(?::\d{{1,5}})?(?:[/?][^\s<>\"'`]*)?)",
+    re.IGNORECASE,
+)
+
+
+def mask_links(text: str, is_known_safe: Callable[[str], bool]) -> str:
+    """Text for the model: every link becomes `urltoken`, well-known safe links are cut out.
+
+    Finds the same links as extract_links (evasive spellings, any public suffix, Unicode domains), but
+    only rewrites the link itself: ordinary words such as "chấm" or " . " between sentences stay as they
+    are. Example: "truy cập ngay vào: https://abc.xyz" -> "truy cập ngay vào: urltoken"."""
+    def replace(m: re.Match[str]) -> str:
+        candidate = m.group(1)
+        stripped = candidate.rstrip(_TRAILING)
+        defanged = stripped
+        for pattern, repl in _DEFANG:
+            defanged = pattern.sub(repl, defanged)
+        url = _to_url(defanged)
+        if url is None:
+            return candidate
+        tail = candidate[len(stripped):]  # keep the punctuation after the link
+        return tail if is_known_safe(url) else URL_TOKEN + tail
+
+    return _ANY_URL_RE.sub(replace, normalize_text(text, fold_confusables=False)).strip()
+
+
+def has_words(model_input: str) -> bool:
+    """False when nothing but links (and punctuation) is left: there is no wording for the model to judge."""
+    return any(ch.isalnum() for ch in model_input.replace(URL_TOKEN, ""))
+
+
 def merge_links(client_links: list[str], text: str) -> list[str]:
     """Gộp href từ client với link server tự trích, bỏ trùng theo dạng đã chuẩn hoá."""
     merged: list[str] = []

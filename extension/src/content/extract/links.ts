@@ -1,6 +1,6 @@
 import { MAX_LINKS } from '@/lib/constants';
 
-const WRAPPERS = new Set(['l.facebook.com', 'lm.facebook.com', 'l.messenger.com']);
+const WRAPPERS = new Set(['l.facebook.com', 'lm.facebook.com', 'l.messenger.com', 'l.instagram.com']);
 
 export function normalizeUrl(raw: string): string | null {
   try {

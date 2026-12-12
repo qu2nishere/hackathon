@@ -1,9 +1,16 @@
 export const SCAN_LINE_HOST_CLASS = 'scamshield-scan-line-host';
 
 const LINE_HEIGHT_PX = 30;
+/** Undo whatever the chat app's CSS gives the host element (background, card border, padding, sizing). */
+export const RESET_HOST_CSS = [
+  'background:transparent', 'border:0', 'border-radius:0', 'box-shadow:none', 'outline:0', 'padding:0',
+  'margin:0', 'min-width:0', 'max-width:none', 'min-height:0', 'opacity:1', 'transform:none', 'filter:none',
+].map((d) => `${d} !important;`).join('');
 const DRAG_THRESHOLD_PX = 4;
 const EDGE_SCROLL_ZONE_PX = 48;
 const EDGE_SCROLL_MAX_SPEED = 18;
+// Safety net: auto-scroll stops when no pointer event has arrived for this long (release missed outside the page).
+const DRAG_IDLE_STOP_MS = 6000;
 
 const FONT = `"Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
 
@@ -141,6 +148,20 @@ function isOpaque(color: string): boolean {
  * Plain background colour of the chat behind `el`. Gradient layers are skipped: Messenger paints its theme
  * gradient behind the whole thread and masks it with opaque rows, so anything transparent shows the gradient.
  */
+/**
+ * Background for the line's row. Only needed over a gradient (Messenger themes paint rows white over one, so a
+ * see-through line shows a stripe of gradient). Over a plain colour the line stays transparent: the nearest
+ * opaque ancestor is not always what is visible (Zalo's list is white under a grey layer, giving a white box).
+ */
+function lineBackground(el: HTMLElement | null): string {
+  for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+    const cs = getComputedStyle(cur);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return surfaceColor(el);
+    if (isOpaque(cs.backgroundColor)) return 'transparent';
+  }
+  return 'transparent';
+}
+
 function surfaceColor(el: HTMLElement | null): string {
   for (let cur: Element | null = el; cur; cur = cur.parentElement) {
     const cs = getComputedStyle(cur);
@@ -198,6 +219,10 @@ export class ScanStartLine {
   private dragging = false;
   private dragY = 0;
   private dragRaf: number | null = null;
+  private lastPointerAt = 0;
+  // Window listeners of the drag in progress (and of a running jump), removed when it ends.
+  private dragCleanup: (() => void) | null = null;
+  private jumpCleanup: (() => void) | null = null;
   private jumpTimer: number | undefined;
   private readonly onResize = () => this.updateJump();
   private readonly onScroll = () => {
@@ -216,13 +241,18 @@ export class ScanStartLine {
     const parent = row.parentElement;
     if (!parent) return this.detach();
     const host = this.ensureHost();
+    if (this.dragging) {
+      // Never move the line during a drag: moving the node would drop its pointer capture.
+      if (this.labelText) this.labelText.textContent = `ScamShield kiểm tra từ đây · ${count} tin`;
+      return;
+    }
     const inPlace =
       host.parentElement === parent && (host.nextElementSibling === row || host.previousElementSibling === row);
     if (!inPlace) {
       parent.insertBefore(host, row);
       // Lists laid out bottom-up (column-reverse) need the line after the row to appear above it.
       if (host.getBoundingClientRect().top > row.getBoundingClientRect().top) row.after(host);
-      host.style.background = surfaceColor(parent);
+      host.style.setProperty('background', lineBackground(parent), 'important');
     }
     if (this.labelText) this.labelText.textContent = `ScamShield kiểm tra từ đây · ${count} tin`;
     this.updateJump();
@@ -239,7 +269,7 @@ export class ScanStartLine {
   /** Full teardown (protection off, conversation changed). */
   hide() {
     this.endDrag(false);
-    window.clearTimeout(this.jumpTimer);
+    this.stopJump();
     if (this.scrollRaf !== null) window.cancelAnimationFrame(this.scrollRaf);
     this.scrollRaf = null;
     this.host?.remove();
@@ -328,7 +358,9 @@ export class ScanStartLine {
     if (this.host) return this.host;
     const host = el('div', SCAN_LINE_HOST_CLASS);
     host.dataset.scamshieldScanLine = 'start';
-    host.style.cssText = `display:block;width:100%;height:${LINE_HEIGHT_PX}px;flex:none;position:relative;z-index:1;`;
+    // The host lives in the chat app's DOM, where its CSS can style it: Zalo paints the first child of
+    // .chat-content as a white card. Inline !important beats the page's rules.
+    host.style.cssText = `display:block;width:100%;height:${LINE_HEIGHT_PX}px;flex:none;position:relative;z-index:1;${RESET_HOST_CSS}`;
     const root = host.attachShadow({ mode: 'closed' });
     const inner = el('div', 'inner');
     const label = el('span', 'label');
@@ -389,16 +421,31 @@ export class ScanStartLine {
     btn.style.top = `${Math.round(v.top + 12)}px`;
   }
 
-  private jumpToLine() {
+  private stopJump() {
     window.clearTimeout(this.jumpTimer);
+    this.jumpCleanup?.();
+    this.jumpCleanup = null;
+  }
+
+  private jumpToLine() {
+    this.stopJump();
+    // The user taking over (wheel, touch, keys, click) ends the jump at once.
+    const cancel = () => this.stopJump();
+    const opts = { capture: true, passive: true } as const;
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    for (const ev of events) window.addEventListener(ev, cancel, opts);
+    this.jumpCleanup = () => { for (const ev of events) window.removeEventListener(ev, cancel, opts); };
     let tries = 0;
+    let lastTop: number | null = null;
     const step = () => {
       if (this.host?.isConnected) {
         this.host.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
+        return this.stopJump();
       }
       const sp = this.getScrollParent();
-      if (!sp || ++tries > 40) return;
+      if (!sp || ++tries > 40) return this.stopJump();
+      if (lastTop !== null && Math.abs(sp.scrollTop - lastTop) < 1) return this.stopJump(); // reached an end
+      lastTop = sp.scrollTop;
       const target = this.lineScrollTop;
       if (tries === 1 && target !== null) {
         // Go straight to where the line was; the app renders the start row again and the line re-attaches.
@@ -414,8 +461,6 @@ export class ScanStartLine {
   }
 
   private bindDrag(label: HTMLElement) {
-    let downY: number | null = null;
-    let pointerId = -1;
     const stop = (e: Event) => e.stopPropagation();
     label.addEventListener('click', stop);
     label.addEventListener('mousedown', stop);
@@ -423,25 +468,56 @@ export class ScanStartLine {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      downY = e.clientY;
-      pointerId = e.pointerId;
-      label.setPointerCapture?.(pointerId);
+      this.trackPointer(label, e.pointerId, e.clientY);
     });
-    label.addEventListener('pointermove', (e) => {
-      if (downY === null || e.pointerId !== pointerId) return;
+  }
+
+  /**
+   * Follow one press until it is released. Listeners sit on the window, not on the label: while the chat
+   * scrolls (also our own edge auto-scroll), Messenger can re-render the list and remove or move the label,
+   * and a removed node never receives the release. Missing it would leave the drag (and its auto-scroll up)
+   * running forever.
+   */
+  private trackPointer(label: HTMLElement, pointerId: number, downY: number) {
+    this.dragCleanup?.();
+    label.setPointerCapture?.(pointerId);
+    this.lastPointerAt = performance.now();
+    const opts = { capture: true } as const;
+    const done = (drop: boolean) => {
+      cleanup();
+      if (label.isConnected) label.releasePointerCapture?.(pointerId);
+      this.endDrag(drop);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      this.lastPointerAt = performance.now();
+      if (e.pointerType === 'mouse' && e.buttons === 0) return done(true); // the release was missed
       if (!this.dragging && Math.abs(e.clientY - downY) < DRAG_THRESHOLD_PX) return;
       if (!this.dragging) this.beginDrag();
       this.dragY = e.clientY;
       this.positionGhost();
-    });
-    const finish = (e: PointerEvent, drop: boolean) => {
-      if (downY === null || e.pointerId !== pointerId) return;
-      downY = null;
-      label.releasePointerCapture?.(pointerId);
-      this.endDrag(drop);
     };
-    label.addEventListener('pointerup', (e) => finish(e, true));
-    label.addEventListener('pointercancel', (e) => finish(e, false));
+    const onUp = (e: PointerEvent) => { if (e.pointerId === pointerId) done(true); };
+    const onCancel = (e: PointerEvent) => { if (e.pointerId === pointerId) done(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') done(false); };
+    const onBlur = () => done(false);
+    const onHidden = () => { if (document.hidden) done(false); };
+    window.addEventListener('pointermove', onMove, opts);
+    window.addEventListener('pointerup', onUp, opts);
+    window.addEventListener('pointercancel', onCancel, opts);
+    window.addEventListener('keydown', onKey, opts);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onHidden);
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove, opts);
+      window.removeEventListener('pointerup', onUp, opts);
+      window.removeEventListener('pointercancel', onCancel, opts);
+      window.removeEventListener('keydown', onKey, opts);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onHidden);
+      if (this.dragCleanup === cleanup) this.dragCleanup = null;
+    };
+    this.dragCleanup = cleanup;
   }
 
   private beginDrag() {
@@ -451,6 +527,11 @@ export class ScanStartLine {
     this.updateJump();
     const tick = () => {
       this.dragRaf = window.requestAnimationFrame(tick);
+      if (performance.now() - this.lastPointerAt > DRAG_IDLE_STOP_MS) {
+        this.dragCleanup?.(); // no pointer news for long: the release happened somewhere we could not see
+        this.endDrag(false);
+        return;
+      }
       const v = this.viewRect();
       const sp = this.getScrollParent();
       if (!v || !sp) return;
@@ -477,6 +558,7 @@ export class ScanStartLine {
   }
 
   private endDrag(drop: boolean) {
+    this.dragCleanup?.();
     if (!this.dragging) return;
     this.dragging = false;
     if (this.dragRaf !== null) window.cancelAnimationFrame(this.dragRaf);

@@ -1,0 +1,187 @@
+{
+  "request_id": "fixture",
+  "risk_level": "dangerous",
+  "risk_score": 0.955,
+  "category": "fake_job",
+  "reasons": [
+    {
+      "code": "TEXT_MODEL_SCAM",
+      "message": "Nội dung giống tin nhắn lừa đảo tuyển dụng giả (độ tin cậy 93%)",
+      "weight": 0.79
+    },
+    {
+      "code": "IMAGE_OCR_SCAM",
+      "message": "Chữ trong ảnh có nội dung lừa đảo",
+      "weight": 0.65
+    },
+    {
+      "code": "RULE_FEE_REQUEST",
+      "message": "Yêu cầu trả phí/đặt cọc để nhận quà hoặc tiền",
+      "weight": 0.25
+    },
+    {
+      "code": "RULE_JOB_OFFER",
+      "message": "Mời làm việc/nhiệm vụ online kèm nạp tiền hoặc hoa hồng",
+      "weight": 0.25
+    },
+    {
+      "code": "IMAGE_AI_GENERATED",
+      "message": "Ảnh có dấu hiệu được tạo bằng AI (86%)",
+      "weight": 0.1
+    }
+  ],
+  "advice": "Công việc yêu cầu nạp tiền hoặc đặt cọc trước gần như chắc chắn là lừa đảo.",
+  "text_report": {
+    "model_input": "Chị ơi em gửi việc làm thêm nè, truy cập ngay vào: urltoken",
+    "model_used": true,
+    "skipped_reason": null,
+    "scam_probability": 0.93,
+    "category": "other_scam",
+    "risk_level": "dangerous",
+    "risk_score": 0.79,
+    "reasons": [
+      {
+        "code": "TEXT_MODEL_SCAM",
+        "message": "Nội dung giống tin nhắn lừa đảo tuyển dụng giả (độ tin cậy 93%)",
+        "weight": 0.79
+      }
+    ],
+    "flagged_excerpt": null,
+    "windows": 1
+  },
+  "image_reports": [
+    {
+      "index": 0,
+      "ocr_text": "TUYỂN CTV ONLINE nạp 300k nhận hoa hồng 30% đăng ký tại ctv-viec-nhe[.]top",
+      "model_input": "TUYỂN CTV ONLINE nạp 300k nhận hoa hồng 30% đăng ký tại urltoken",
+      "text_scam_probability": 0.93,
+      "ai_generated": {
+        "probability": 0.86,
+        "is_ai": true,
+        "threshold": 0.711,
+        "model_version": "clip-aigen-openai/clip-vit-base-patch16"
+      },
+      "qr_payloads": [],
+      "links": [
+        "https://ctv-viec-nhe.top"
+      ],
+      "skipped_reason": null,
+      "risk_level": "dangerous",
+      "risk_score": 0.787,
+      "reasons": [
+        {
+          "code": "IMAGE_OCR_SCAM",
+          "message": "Chữ trong ảnh có nội dung lừa đảo (93%)",
+          "weight": 0.65
+        },
+        {
+          "code": "RULE_FEE_REQUEST",
+          "message": "Yêu cầu trả phí/đặt cọc để nhận quà hoặc tiền",
+          "weight": 0.25
+        },
+        {
+          "code": "RULE_JOB_OFFER",
+          "message": "Mời làm việc/nhiệm vụ online kèm nạp tiền hoặc hoa hồng",
+          "weight": 0.25
+        },
+        {
+          "code": "IMAGE_AI_GENERATED",
+          "message": "Ảnh có dấu hiệu được tạo bằng AI (86%)",
+          "weight": 0.1
+        }
+      ]
+    }
+  ],
+  "link_report": [
+    {
+      "url": "https://viec-lam-them.xyz",
+      "final_url": "https://viec-lam-them.xyz",
+      "domain": "viec-lam-them.xyz",
+      "sources": [
+        {
+          "kind": "message",
+          "image_index": null
+        }
+      ],
+      "risk_level": "safe",
+      "risk_score": 0.15,
+      "flags": [
+        "SUSPICIOUS_TLD"
+      ],
+      "domain_age_days": null,
+      "reasons": [
+        {
+          "code": "URL_SUSPICIOUS_TLD",
+          "message": "Đuôi tên miền của 'viec-lam-them.xyz' thường bị dùng cho trang lừa đảo",
+          "weight": 0.13
+        }
+      ],
+      "verified": false
+    },
+    {
+      "url": "https://ctv-viec-nhe.top",
+      "final_url": "https://ctv-viec-nhe.top",
+      "domain": "ctv-viec-nhe.top",
+      "sources": [
+        {
+          "kind": "image",
+          "image_index": 0
+        }
+      ],
+      "risk_level": "safe",
+      "risk_score": 0.15,
+      "flags": [
+        "SUSPICIOUS_TLD"
+      ],
+      "domain_age_days": null,
+      "reasons": [
+        {
+          "code": "URL_SUSPICIOUS_TLD",
+          "message": "Đuôi tên miền của 'ctv-viec-nhe.top' thường bị dùng cho trang lừa đảo",
+          "weight": 0.13
+        }
+      ],
+      "verified": false
+    }
+  ],
+  "text_analysis": {
+    "scam_probability": 0.93,
+    "category": "other_scam",
+    "category_confidence": 0.0
+  },
+  "url_analysis": [
+    {
+      "url": "https://viec-lam-them.xyz",
+      "final_url": "https://viec-lam-them.xyz",
+      "domain": "viec-lam-them.xyz",
+      "risk_level": "safe",
+      "risk_score": 0.15,
+      "flags": [
+        "SUSPICIOUS_TLD"
+      ],
+      "domain_age_days": null
+    },
+    {
+      "url": "https://ctv-viec-nhe.top",
+      "final_url": "https://ctv-viec-nhe.top",
+      "domain": "ctv-viec-nhe.top",
+      "risk_level": "safe",
+      "risk_score": 0.15,
+      "flags": [
+        "SUSPICIOUS_TLD"
+      ],
+      "domain_age_days": null
+    }
+  ],
+  "image_analysis": [
+    {
+      "index": 0,
+      "ocr_text": "TUYỂN CTV ONLINE nạp 300k nhận hoa hồng 30% đăng ký tại ctv-viec-nhe[.]top",
+      "qr_payloads": [],
+      "scam_probability": 0.93
+    }
+  ],
+  "model_version": "visobert-scam-v3.0-fp32",
+  "ai_image_model_version": "clip-aigen-openai/clip-vit-base-patch16",
+  "processing_ms": 1
+}

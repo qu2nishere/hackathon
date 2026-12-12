@@ -6,13 +6,33 @@ import { saveSettings } from '@/lib/settings';
 import { getStats } from '@/lib/stats';
 import { analyze } from '@/lib/analysis';
 
-const request = (text: string) => buildPayload({ platform: 'telegram', text, links: [], images: [] })!;
+const request = (text: string) => buildPayload({ platform: 'instagram', text, links: [], images: [] })!;
 const url = 'https://example.org/private';
 const result = {
   request_id: 'test', risk_level: 'dangerous', risk_score: 1, category: 'other_scam',
   advice: '', reasons: [], model_version: 'test', text_analysis: null, processing_ms: 1,
   url_analysis: [{ url, final_url: url, domain: 'example.org', risk_level: 'dangerous', flags: [] }],
   image_analysis: [{ index: 0, ocr_text: 'private-ocr', qr_payloads: ['private-qr'] }],
+  text_report: {
+    model_input: 'private-model-input urltoken', model_used: true, skipped_reason: null, scam_probability: 0.9,
+    flagged_excerpt: 'private-excerpt urltoken', windows: 4,
+    category: 'other_scam', risk_level: 'dangerous', risk_score: 0.8,
+    reasons: [{ code: 'TEXT_MODEL_SCAM', message: 'Nội dung giống tin nhắn lừa đảo (độ tin cậy 90%)', weight: 0.8 }],
+  },
+  image_reports: [{
+    index: 0, ocr_text: 'private-ocr', model_input: 'private-ocr urltoken', text_scam_probability: 0.7,
+    ai_generated: { probability: 0.9, is_ai: true, threshold: 0.711, model_version: 'clip-test' },
+    qr_payloads: ['https://example.net/private-qr'], links: ['https://example.net/private-qr'],
+    skipped_reason: null, risk_level: 'suspicious', risk_score: 0.5,
+    reasons: [{ code: 'IMAGE_AI_GENERATED', message: 'Ảnh có dấu hiệu được tạo bằng AI (90%)', weight: 0.1 }],
+  }],
+  link_report: [
+    { url, final_url: url, domain: 'example.org', sources: [{ kind: 'message', image_index: null }],
+      risk_level: 'dangerous', risk_score: 1, flags: ['BLACKLISTED'], domain_age_days: null, reasons: [] },
+    { url: 'https://example.net/private-qr', final_url: 'https://example.net/private-qr', domain: 'example.net',
+      sources: [{ kind: 'image', image_index: 0 }], risk_level: 'suspicious', risk_score: 0.4, flags: [],
+      domain_age_days: 3, reasons: [] },
+  ],
 };
 
 beforeEach(async () => {
@@ -51,6 +71,14 @@ it('does not persist URLs, OCR, QR, images or message text, and restores flagged
   await analyze(payload);
   const cached = await analyze(payload);
   expect(cached.ok && cached.cached && cached.result.url_analysis[0]?.url).toBe(url);
+  // The three reports survive the cache without private content
+  const r = cached.ok ? cached.result : null;
+  expect(r?.text_report).toMatchObject({ model_input: '', flagged_excerpt: null, windows: 4, scam_probability: 0.9, risk_level: 'dangerous' });
+  expect(r?.image_reports?.[0]).toMatchObject({ ocr_text: '', model_input: '', links: [], qr_payloads: [],
+    text_scam_probability: 0.7, ai_generated: { is_ai: true } });
+  expect(r?.link_report?.map(l => [l.url, l.domain, l.sources[0]?.kind])).toEqual([
+    [url, 'example.org', 'message'], ['example.net', 'example.net', 'image'],
+  ]);
   expect(JSON.stringify(await fakeBrowser.storage.session.get(null))).not.toContain('private');
   await saveSettings({ consentGiven: false });
   expect((await analyze(payload)).ok).toBe(false);
@@ -74,6 +102,21 @@ it('does not retry a 503 response', async () => {
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   try {
     expect(await analyze(request('x'))).toMatchObject({ ok: false, status: 503 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    warning.mockRestore();
+  }
+});
+
+it('gives requests with images more time and does not retry them on a timeout', async () => {
+  const { analyzeTimeout } = await import('@/lib/api');
+  const img = { mime: 'image/jpeg' as const, data: 'a' };
+  expect(analyzeTimeout(request('x'))).toBe(8000);
+  expect(analyzeTimeout({ ...request('x'), images: [img, img] })).toBe(8000 + 2 * 12_000);
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network'); }));
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    expect(await analyze({ ...request('y'), images: [img] })).toMatchObject({ ok: false, status: 0 });
     expect(fetch).toHaveBeenCalledTimes(1);
   } finally {
     warning.mockRestore();

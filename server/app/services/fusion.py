@@ -66,10 +66,10 @@ class FusionResult:
     advice: str
 
 
-def _url_reasons(urls: list[UrlAnalysis]) -> list[Reason]:
+def _url_reasons(urls: list[UrlAnalysis], include_safe: bool = False) -> list[Reason]:
     out = []
     for u in urls:
-        if u.risk_level == "safe":
+        if u.risk_level == "safe" and not include_safe:
             continue
         for flag in u.flags:
             key, _, brand = flag.partition(":")
@@ -79,6 +79,79 @@ def _url_reasons(urls: list[UrlAnalysis]) -> list[Reason]:
             msg = tpl.format(d=u.domain, b=brand.capitalize(), age=u.domain_age_days)
             out.append(Reason(code=code, message=msg, weight=round(SCORES.get(key, 0.1) * W_URL, 2)))
     return out
+
+
+def level_of_score(score: float, rules_only: bool = False) -> str:
+    t_suspicious = T_SUSPICIOUS_RULES_ONLY if rules_only else T_SUSPICIOUS
+    return "dangerous" if score >= T_DANGEROUS else "suspicious" if score >= t_suspicious else "safe"
+
+
+def _text_model_reason(p: float, label: str, code_prefix: str, what: str) -> Reason | None:
+    if p >= 0.75:
+        return Reason(code=f"{code_prefix}_SCAM", weight=round(W_TEXT * p, 2),
+                      message=f"{what} giống tin nhắn lừa đảo{' ' + label if label else ''} "
+                              f"(độ tin cậy {p:.0%})")
+    if p >= 0.45:
+        return Reason(code=f"{code_prefix}_SUSPICIOUS", weight=round(W_TEXT * p, 2),
+                      message=f"{what} có điểm giống tin lừa đảo ({p:.0%})")
+    return None
+
+
+def _dedupe(reasons: list[Reason]) -> list[Reason]:
+    seen, unique = set(), []
+    for r in sorted(reasons, key=lambda r: -r.weight):
+        if (r.code, r.message) not in seen:
+            seen.add((r.code, r.message))
+            unique.append(r)
+    return unique
+
+
+@dataclass
+class SectionResult:
+    risk_score: float
+    risk_level: str
+    reasons: list[Reason]
+
+
+def score_text_section(p_text: float | None, rule_hits: list[RuleHit], category: str = "",
+                       rules_only: bool = False) -> SectionResult:
+    """Report 1: text model on the message + rules on the message text (links are scored in report 3)."""
+    w_rules = W_RULES_ONLY if rules_only else W_RULES
+    p = p_text or 0.0
+    p_rules = min(1.0, sum(h.weight for h in rule_hits))
+    score = round(min(1.0, 1 - (1 - W_TEXT * p) * (1 - w_rules * p_rules)), 3)
+    model_reason = _text_model_reason(p, CATEGORY_LABEL.get(category, ""), "TEXT_MODEL", "Nội dung")
+    reasons = [model_reason] if model_reason else []
+    reasons += [Reason(code=h.code, message=h.message, weight=h.weight) for h in rule_hits]
+    return SectionResult(score, level_of_score(score, rules_only), _dedupe(reasons))
+
+
+def score_image_section(p_ocr_text: float | None, rule_hits: list[RuleHit], rules_only: bool = False,
+                        links: list[UrlAnalysis] | None = None) -> SectionResult:
+    """Report 2: one image. Text model on the OCR text, rules on that text, QR/AI-image hits, its links."""
+    w_rules = W_RULES_ONLY if rules_only else W_RULES
+    p = p_ocr_text or 0.0
+    p_rules = min(1.0, sum(h.weight for h in rule_hits))
+    p_url = max((u.risk_score for u in links or []), default=0.0)
+    score = 1 - (1 - W_IMAGE * p) * (1 - w_rules * p_rules) * (1 - W_URL * p_url)
+    if any(u.risk_level == "dangerous" for u in links or []):
+        score = max(score, 0.95)
+    score = round(min(1.0, score), 3)
+    reasons = []
+    if p >= 0.6:
+        reasons.append(Reason(code="IMAGE_OCR_SCAM", weight=round(W_IMAGE * p, 2),
+                              message=f"Chữ trong ảnh có nội dung lừa đảo ({p:.0%})"))
+    elif p >= 0.45:
+        reasons.append(Reason(code="IMAGE_OCR_SUSPICIOUS", weight=round(W_IMAGE * p, 2),
+                              message=f"Chữ trong ảnh có điểm giống tin lừa đảo ({p:.0%})"))
+    reasons += [Reason(code=h.code, message=h.message, weight=h.weight) for h in rule_hits]
+    reasons += _url_reasons(links or [])
+    return SectionResult(score, level_of_score(score, rules_only), _dedupe(reasons))
+
+
+def link_reasons(url: UrlAnalysis) -> list[Reason]:
+    """Report 3: reasons for one link."""
+    return _dedupe(_url_reasons([url], include_safe=True))  # weak signals too: the card explains its flags
 
 
 def fuse(text: TextResult | None, images: list[ImageAnalysis], urls: list[UrlAnalysis],

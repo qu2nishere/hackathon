@@ -65,7 +65,7 @@ export default function App() {
                 ✓
               </span>
               <span>
-                Chỉ hoạt động trên các nền tảng trò chuyện bạn cho phép (Zalo, Messenger, Telegram, Discord) và mặc
+                Chỉ hoạt động trên các nền tảng trò chuyện bạn cho phép (Zalo, Messenger, Instagram, Discord) và mặc
                 định chỉ đọc <strong>tin nhắn người khác gửi đến</strong>.
               </span>
             </li>
