@@ -19,6 +19,14 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY app ./app
 COPY scripts ./scripts
+# Model văn bản: dùng file đã tải sẵn vào server/models/ (scripts/pull_model.py), hoặc tải lúc build:
+#   docker build --build-arg HF_MODEL_REPO=morex3/scamshield-vi-model --build-arg HF_MODEL_REVISION=v3 ...
+COPY models ./models
+ARG HF_MODEL_REPO=""
+ARG HF_MODEL_REVISION=""
+RUN if [ -n "$HF_MODEL_REPO" ]; then \
+      python scripts/pull_model.py --repo "$HF_MODEL_REPO" --revision "$HF_MODEL_REVISION" --no-check; \
+    fi
 # Tải trọng số VietOCR lúc build; server không gọi vocr.vn khi chạy
 RUN if [ "$WITH_OCR" = "true" ]; then python scripts/download_vietocr.py --out models/vietocr; fi
 RUN mkdir -p models feedback && useradd -m -u 1000 appuser && chown -R appuser /app

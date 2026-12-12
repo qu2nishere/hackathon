@@ -7,7 +7,7 @@ numpy>=1.26
 onnxruntime>=1.18
 transformers>=4.41        # chỉ dùng tokenizer, KHÔNG cần torch ở server
 huggingface_hub>=0.23
-scikit-learn==1.5.*       # PHẢI trùng phiên bản lúc train baseline (joblib)
+scikit-learn==1.8.*       # PHẢI trùng phiên bản lúc train baseline (joblib, manifest.json)
 joblib>=1.4
 pyvi>=0.1.1               # tách từ cho PhoBERT
 httpx>=0.27

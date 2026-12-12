@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -8,9 +9,13 @@ class Settings(BaseSettings):
 
     app_env: str = "dev"
     hf_model_repo: str = ""
+    hf_model_revision: str = ""  # tag/nhánh/commit trên HF Hub, vd "v3"; trống = main
     hf_token: str = ""
+    hf_download_on_start: bool = False  # true = tải/cập nhật model từ HF mỗi lần khởi động
     model_dir: str = "./models"
     baseline_path: str = "./models/baseline.joblib"
+    model_backend: Literal["auto", "onnx", "baseline"] = "auto"
+    onnx_precision: Literal["int8", "fp32"] = "int8"
     max_seq_len: int = 256
     ocr_enabled: bool = True
     ocr_lazy: bool = True
