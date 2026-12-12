@@ -37,6 +37,13 @@ server/models/*
 !server/models/.gitkeep
 server/feedback/
 training/data/raw/
+# Tin nhắn chỉ bàn giao qua kênh riêng tư, không đưa lên git (trừ file mẫu)
+training/data/processed/*
+!training/data/processed/.gitkeep
+training/data/_dry_run_tmp/
+training/data/**/*.csv
+training/data/**/*.jsonl
+!training/data/template.csv
 training/outputs/
 *.onnx
 *.joblib
