@@ -4,6 +4,8 @@ Kế hoạch này triển khai phần ML của [document.md](document.md). Số 
 
 Số mẫu, giờ và tốc độ là ước lượng, sẽ chỉnh ở điểm kiểm tra T+2.
 
+> ⚠️ **Cập nhật 12/12/2026 (ADR 004):** server giờ là nơi quyết định duy nhất. `preprocess.py` đã tăng lên **`PREPROCESS_VERSION = "2"`**: `clean_text` gọi `normalize_text` trước (NFKC, xoá ký tự vô hình, đổi chữ Cyrillic/Greek trông giống Latin) để chống lách. Nhóm model **import trực tiếp `server/app/services/preprocess.py`**, không viết bản riêng. Model đã train trên bản 1 phải train lại (baseline chỉ mất vài phút). Số mục trong tài liệu gốc đã đổi: tiền xử lý vẫn là **8.3**, tổng hợp điểm nay là **8.8** (trước là 8.7).
+
 ## 1. Mục tiêu
 
 | Ưu tiên | Sản phẩm | Hạn | Tiêu chí đạt |

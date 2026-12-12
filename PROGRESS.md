@@ -17,8 +17,12 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
       → B test được extension ngay mà không phải chờ nhóm model
 - [x] Golden test (`server/tests/test_golden.py`) tự chạy khi có model trong `server/models/`
 - [x] Extension không thử lại khi server trả 503; trang cài đặt mở thành tab riêng
+- [x] **Chốt kiến trúc: client mỏng, server quyết định** (ADR 004). Đã cập nhật document.md v2.0, codebase.md, AGENTS.md
 
 ## Đang làm
+- [ ] A + B — **triển khai code theo ADR 004** (code mẫu đã kiểm thử nằm trong `document/codebase.md` mục 4–5):
+      A: BE-13 chuẩn hoá chống lách, BE-14 trích link từ văn bản, BE-15 cache + rate limit 300/phút
+      B: EXT-06 bỏ `content/prefilter/`, chỉ lấy href, hàng đợi 3 request, Shadow DOM `closed`, kiểm tra serverUrl
 - [ ] A — BE-05 url_checker (danh sách đen thật), BE-03 nạp baseline khi nhóm model giao — `feat/BE-xx-...`
 - [ ] B — kiểm tra selector Discord và Telegram trên trang thật, lưu fixture — `feat/EXT-xx-...`
 
@@ -26,6 +30,7 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 - (none)
 
 ## Điểm đồng bộ
+- **A → nhóm model (GẤP):** `PREPROCESS_VERSION` lên `"2"` (thêm `normalize_text`). Model train trên bản 1 phải train lại.
 - A ↔ nhóm model: nhóm model dùng **`server/app/services/preprocess.py`** (không viết bản riêng). File giao: `model.onnx`/`model.int8.onnx`, tokenizer, `preprocess_config.json`, `labels.json`, `model_version.txt` (hoặc `baseline.joblib`).
 - A → B: URL server sau khi deploy.
 - B → nhóm model: tin bị nhầm khi test (báo nhầm / bỏ sót).
