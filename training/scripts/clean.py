@@ -34,6 +34,7 @@ SCHEMA_COLUMNS = [
     "source_url",
     "needs_review",
     "group_id",
+    "train_only",
 ]
 
 VALID_SOURCES = {
@@ -181,10 +182,15 @@ def clean_dataframe(
     stats["dropped_empty_or_short"] = int((~valid_text).sum())
     work = work[valid_text].copy()
 
-    # Filter needs_review == 1
-    work["needs_review"] = pd.to_numeric(work["needs_review"], errors="coerce").fillna(0).astype(int)
+    # Filter needs_review == 1, unless train_only == 1 (draft labels may be learned from, never evaluated on)
+    for col in ["needs_review", "train_only"]:
+        work[col] = pd.to_numeric(work[col], errors="coerce").fillna(0).astype(int)
+    stats["kept_needs_review_train_only"] = 0
     if drop_needs_review:
-        needs_rev = work["needs_review"] != 0
+        needs_rev = (work["needs_review"] != 0) & (work["train_only"] != 1)
+        stats["kept_needs_review_train_only"] = int(
+            ((work["needs_review"] != 0) & (work["train_only"] == 1)).sum()
+        )
         stats["dropped_needs_review"] = int(needs_rev.sum())
         work = work[~needs_rev].copy()
     else:
@@ -221,8 +227,10 @@ def clean_dataframe(
     stats["dropped_appendix_a"] = int(is_appendix.sum())
     work = work[~is_appendix].copy()
 
-    # Exact deduplication on clean_text: prefer real sources over synthetic/team_written
-    work["_source_priority"] = work["source"].isin({"synthetic", "team_written"}).astype(int)
+    # Exact deduplication on clean_text: prefer rows usable for evaluation over train-only ones
+    work["_source_priority"] = (
+        work["source"].isin({"synthetic", "team_written"}) | (work["train_only"] == 1)
+    ).astype(int)
     work = work.sort_values(by=["_source_priority"], kind="mergesort")
     before_dedup = len(work)
     work = work.drop_duplicates(subset=["_clean_text"], keep="first").reset_index(drop=True)
@@ -288,6 +296,7 @@ def main() -> int:
     print("\nLabel distribution:")
     print(cleaned["label"].value_counts().to_string())
     print("\nHard negatives:", int((cleaned["is_hard_negative"] == 1).sum()))
+    print("Train-only rows:", int((cleaned["train_only"] == 1).sum()))
     print("\nSource distribution:")
     print(cleaned["source"].value_counts().to_string())
     print(f"\nSaved cleaned dataset to: {out_path}")

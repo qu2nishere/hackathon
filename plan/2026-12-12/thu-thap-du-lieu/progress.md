@@ -98,3 +98,4 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 | Sau 11:05 | 364/661 tin scam của dataset nghi do máy sinh: không đưa vào val/test. 92 tin khác là spam cờ bạc bị làm nhiễu chữ |
 | 12/12 11:21 | Lọc 250 tin chat đời thường do AI viết từ bộ Thormia (MIT) ra `synthetic_chat.csv`: **chỉ cho train**, tính vào trần 40% synthetic. Vẫn cần chat thật cho val/test |
 | Sau 11:21 | A bỏ 7 tin ký tự vô nghĩa, chốt 4 tin mời gọi nhạy cảm qua Telegram là scam (`romance`). 103 dòng còn cờ: giữ nhãn nháp, train thử rồi xem lại theo lỗi của model |
+| Sau 11:35 | Thêm cột `train_only` vào 4 file dữ liệu, `clean.py` và `split.py`: tin nháp và tin nghi máy sinh được học nhưng không vào val/test. Baseline thử: val F1 0,92 (precision 0,86, recall 1,00, chỉ 49 tin scam). Còn báo nhầm chat ngắn đời thường: cần chat thật |

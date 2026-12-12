@@ -1,4 +1,4 @@
-"""Convert vietnamese_sms_dataset (CC BY 4.0) into the 12-column project schema.
+"""Convert vietnamese_sms_dataset (CC BY 4.0) into the project CSV schema.
 
 Outputs:
 1. --out-all        : Full converted CSV (all labels) for draft baseline / later subsampling.
@@ -49,6 +49,7 @@ def convert_sms_dataset(input_csv: Path) -> pd.DataFrame:
     out["source_url"] = DATASET_URL
     out["needs_review"] = 0
     out["group_id"] = ""
+    out["train_only"] = 0
 
     return out[SCHEMA_COLUMNS].reset_index(drop=True)
 

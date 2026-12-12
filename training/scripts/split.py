@@ -1,7 +1,7 @@
 """Group-aware stratified train/val/test split with strict anti-leakage checks.
 
 Enforces:
-1. Synthetic and team_written samples ONLY go to train.csv (never val/test).
+1. Synthetic, team_written and train_only=1 samples ONLY go to train.csv (never val/test).
 2. Near-duplicate groups (group_id) never cross split boundaries.
 3. No clean_text overlap between train, val, and test.
 4. Warns if synthetic exceeds 40% of train.csv (section 5 of ke-hoach-ml-2-nguoi.md).
@@ -19,6 +19,14 @@ import pandas as pd
 from preprocess import preprocess
 
 TRAIN_ONLY_SOURCES = {"synthetic", "team_written"}
+
+
+def is_train_only(df: pd.DataFrame) -> pd.Series:
+    """Mask rows that must never be evaluated on. CSVs without the column count as 0."""
+    mask = df["source"].isin(TRAIN_ONLY_SOURCES)
+    if "train_only" in df.columns:
+        mask |= pd.to_numeric(df["train_only"], errors="coerce").fillna(0) == 1
+    return mask
 
 
 def _assign_groups_to_splits(
@@ -80,11 +88,11 @@ def verify_splits(
     test_df: pd.DataFrame,
 ) -> None:
     """Assert zero leakage across train/val/test."""
-    # 1. No synthetic or team_written in val/test
+    # 1. No synthetic, team_written or train_only=1 rows in val/test
     for name, part in [("val", val_df), ("test", test_df)]:
-        bad = part[part["source"].isin(TRAIN_ONLY_SOURCES)]
+        bad = part[is_train_only(part)]
         if len(bad) > 0:
-            raise AssertionError(f"Leakage: {name} contains {len(bad)} synthetic/team_written rows!")
+            raise AssertionError(f"Leakage: {name} contains {len(bad)} train-only rows!")
 
     # 2. No group_id overlap
     g_train = set(train_df["group_id"])
@@ -119,7 +127,7 @@ def split_dataset(
     work["label"] = work["label"].astype(int)
     work["is_hard_negative"] = work["is_hard_negative"].astype(int)
 
-    train_only_mask = work["source"].isin(TRAIN_ONLY_SOURCES)
+    train_only_mask = is_train_only(work)
     train_only_df = work[train_only_mask].copy()
     real_df = work[~train_only_mask].copy()
 
@@ -135,7 +143,7 @@ def split_dataset(
     leaked_synth = train_only_df["group_id"].isin(blocked_groups)
     if leaked_synth.any():
         print(
-            f"[WARN] Dropped {int(leaked_synth.sum())} synthetic/team_written rows "
+            f"[WARN] Dropped {int(leaked_synth.sum())} train-only rows "
             f"sharing group_id with val/test.",
             file=sys.stderr,
         )
