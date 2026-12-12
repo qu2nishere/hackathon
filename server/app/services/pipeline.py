@@ -14,6 +14,7 @@ from app.services.link_extract import MAX_LINKS, extract_links, merge_links
 from app.services.qr import decode_qr, is_bank_transfer_qr
 from app.services.resources import Resources
 from app.services.rules import RuleHit, evaluate_rules
+from app.services.text_classifier import TextClassifier
 
 log = logging.getLogger("scamshield.analyze")
 RULES_ONLY_VERSION = "rules-only"
@@ -30,7 +31,7 @@ def _has_unofficial_link(links: list[str], res: Resources) -> bool:
 
 
 async def _analyze_image(
-    idx: int, img: Image.Image, res: Resources
+    idx: int, img: Image.Image, res: Resources, clf: TextClassifier
 ) -> tuple[ImageAnalysis, list[RuleHit], list[str]]:
     qr_payloads = await run_in_threadpool(decode_qr, img)
     qr_urls = [p for p in qr_payloads if p.lower().startswith(("http://", "https://"))]
@@ -40,8 +41,8 @@ async def _analyze_image(
     blocked = blocked or _has_dangerous_link(ocr_links, res)
     prob = 0.0
     hits: list[RuleHit] = []
-    if not blocked and res.classifier.ready and len(ocr_text) >= MIN_OCR_TEXT:
-        prob = (await run_in_threadpool(res.classifier.predict, ocr_text)).scam_probability
+    if not blocked and clf.ready and len(ocr_text) >= MIN_OCR_TEXT:
+        prob = (await run_in_threadpool(clf.predict, ocr_text)).scam_probability
     if ocr_text:
         hits = evaluate_rules(ocr_text, has_links=_has_unofficial_link(ocr_links, res))
     if qr_urls:
@@ -60,11 +61,13 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
     text = req.text
     links = merge_links(req.links, text)
     images = [decode_image(i) for i in req.images]
-    model_ready = res.classifier.ready
-    model_version = res.classifier.version if model_ready else RULES_ONLY_VERSION
+    # The model auto-updater can swap the classifier at any time: one model serves the whole request.
+    clf = res.classifier
+    model_ready = clf.ready
+    model_version = clf.version if model_ready else RULES_ONLY_VERSION
 
     async def text_task():
-        return await run_in_threadpool(res.classifier.predict, text) if text and model_ready else None
+        return await run_in_threadpool(clf.predict, text) if text and model_ready else None
 
     # Layer 1: link scan. An obviously fake link settles the message, so the model and OCR are skipped.
     scanned = res.url_checker.scan(links)
@@ -76,7 +79,7 @@ async def run_pipeline(req: AnalyzeRequest, res: Resources) -> AnalyzeResponse:
         text_result, url_results, *image_results = await asyncio.gather(
             text_task(),
             res.url_checker.check_many(links),
-            *(_analyze_image(i, img, res) for i, img in enumerate(images)),
+            *(_analyze_image(i, img, res, clf) for i, img in enumerate(images)),
         )
 
     rule_hits = evaluate_rules(text, has_links=_has_unofficial_link(links, res)) if text else []

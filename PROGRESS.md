@@ -28,6 +28,8 @@ M1 — Luồng end-to-end Discord/Telegram → server → badge
 
 - [x] 12/12/2026 — Đồng bộ model qua HF Hub (`document/model-sync.md`). Server tách tải/nạp model, ghim tag `HF_MODEL_REVISION`, đọc `manifest.json`, chọn `MODEL_BACKEND`/`ONNX_PRECISION`, nhãn `-int8`/`-fp32` theo file được nạp; `scripts/pull_model.py`; Dockerfile copy `models/`; scikit-learn 1.8. Nhóm model có `training/scripts/publish_model.py`. Pytest 121 đạt, 2 bỏ qua; Ruff đạt.
 
+- [x] 12/12/2026 17:45 — Server **tự cập nhật model** theo commit mới nhất trên `main` (`HF_AUTO_UPDATE_MINUTES=10`, `app/services/model_updater.py`), đổi model không cần restart, bản lỗi thì giữ bản cũ. Nhận diện INT8/FP32 bằng nội dung file ONNX (repo đang để FP32 v3 dưới tên `model.onnx`). `scripts/model_status.py`. Pytest 168 đạt.
+
 ## Đang làm
 - [ ] A — chạy `python scripts/pull_model.py` trên máy (môi trường của Claude bị chặn huggingface.co), xác nhận `/health` và `tests/test_golden.py`.
 - [ ] A — BE-15 cache server theo hash, loại dữ liệu nhạy cảm.

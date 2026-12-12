@@ -27,6 +27,16 @@ DEFAULT_REPO = "morex3/scamshield-vi-model"
 SAMPLE = "Tài khoản của bạn sắp bị khoá, gửi mã OTP cho mình để xác minh ngay"
 
 
+def _list_tags(repo: str, token: str) -> str:
+    try:
+        from huggingface_hub import HfApi
+
+        tags = [t.name for t in HfApi(token=token or None).list_repo_refs(repo).tags]
+        return ", ".join(sorted(tags)) or "(chưa có tag nào, chỉ có nhánh main)"
+    except Exception as e:  # listing is only a hint
+        return f"(không lấy được: {type(e).__name__})"
+
+
 def main() -> int:
     s = get_settings()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -43,6 +53,11 @@ def main() -> int:
     try:
         download_model(args.repo, model_dir, args.revision, s.hf_token, include_fp32=args.fp32)
     except Exception as e:
+        if type(e).__name__ == "RevisionNotFoundError":
+            print(f"LỖI: repo {args.repo} không có tag/nhánh '{args.revision}'.", file=sys.stderr)
+            print(f"Tag đang có: {_list_tags(args.repo, s.hf_token)}", file=sys.stderr)
+            print("Sửa HF_MODEL_REVISION trong .env (để trống = nhánh main) rồi chạy lại.", file=sys.stderr)
+            return 1
         print(f"LỖI tải model: {type(e).__name__}: {e}", file=sys.stderr)
         print("Kiểm tra mạng, tên repo/tag, và HF_TOKEN nếu repo private.", file=sys.stderr)
         return 1

@@ -618,7 +618,7 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 
 ### 8.1. Khởi động
 1. Đọc cấu hình từ `.env` (mục 8.9).
-2. Nạp model văn bản từ `server/models/` (ONNX + tokenizer, hoặc `baseline.joblib`; thứ tự theo `MODEL_BACKEND`). Model được tải trước bằng `scripts/pull_model.py` theo tag `HF_MODEL_REVISION`; chỉ tải lúc khởi động khi `HF_DOWNLOAD_ON_START=true`, và tải lỗi không chặn việc nạp file có sẵn. Đọc `manifest.json`, cảnh báo nếu lệch `preprocess_version`/`sklearn_version`. Chi tiết: `document/model-sync.md`.
+2. Nạp model văn bản từ `server/models/` (ONNX + tokenizer, hoặc `baseline.joblib`; thứ tự theo `MODEL_BACKEND`). Model được tải trước bằng `scripts/pull_model.py` theo tag `HF_MODEL_REVISION`; chỉ tải lúc khởi động khi `HF_DOWNLOAD_ON_START=true`, và tải lỗi không chặn việc nạp file có sẵn. Đọc `manifest.json`, cảnh báo nếu lệch `preprocess_version`/`sklearn_version`. Nếu `HF_AUTO_UPDATE_MINUTES>0`, một tác vụ nền kiểm tra HF định kỳ và đổi sang model mới không cần khởi động lại (`model_updater.py`). Chi tiết: `document/model-sync.md`.
 3. Nạp OCR: CRAFT + VietOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
 4. Nạp danh sách `ten_mien_tin_nhiem.csv`, `blacklist_domains.txt`, `shorteners.txt`.
 5. `GET /health` chỉ trả `model_loaded: true` khi bước 2 xong.
@@ -671,7 +671,7 @@ input
 - Đầu vào: chuỗi đã tiền xử lý, cắt `max_length=256` token.
 - Đầu ra: `scam_probability` (softmax lớp nhị phân) và `category` + `category_confidence` (đầu phân loại đa lớp, nếu model có 2 đầu; nếu chỉ có 1 đầu nhị phân thì `category` lấy từ luật).
 - Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng. `MODEL_BACKEND=baseline` đảo thứ tự (baseline trước, ONNX dự phòng).
-- File ONNX: `model.onnx` = INT8 (theo `export_onnx.py`), `model_fp32.onnx` = FP32 (`ONNX_PRECISION=fp32`). Đuôi `-int8`/`-fp32` của `model_version` lấy theo file thực sự được nạp.
+- File ONNX: `model.onnx` = INT8 (theo `export_onnx.py`), `model_fp32.onnx` = FP32 (`ONNX_PRECISION=fp32`). Đuôi `-int8`/`-fp32` của `model_version` lấy theo nội dung file ONNX thực sự được nạp (có phép lượng tử hoá hay không).
 
 ### 8.6. Luật phía server (`rules.py`)
 Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống (client không còn bộ lọc riêng). Luật chạy trên văn bản đã chuẩn hoá chống lách và bỏ dấu, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
@@ -729,6 +729,7 @@ HF_MODEL_REPO=morex3/scamshield-vi-model
 HF_MODEL_REVISION=        # tag, vd v3
 HF_TOKEN=
 HF_DOWNLOAD_ON_START=false
+HF_AUTO_UPDATE_MINUTES=10    # 0 = tắt tự cập nhật
 MODEL_DIR=./models
 BASELINE_PATH=./models/baseline.joblib
 MODEL_BACKEND=auto        # auto | onnx | baseline

@@ -17,9 +17,12 @@ from app.services.preprocess import PREPROCESS_VERSION, clean_text
 
 log = logging.getLogger("scamshield.model")
 
-# File names written by training/scripts/export_onnx.py: model.onnx is the INT8 model.
+# File names written by training/scripts/export_onnx.py (model.onnx = INT8). Uploads do not always follow it,
+# so the precision used in labels is read from the file itself (detect_precision).
 FP32_FILE = "model_fp32.onnx"
 INT8_FILES = ("model.int8.onnx", "model.onnx")
+# Operators that onnxruntime quantize_dynamic / static quantization put into the graph.
+QUANT_OPS = (b"MatMulInteger", b"DynamicQuantizeLinear", b"QLinearMatMul", b"QuantizeLinear")
 MANIFEST_FILE = "manifest.json"
 LOOSE_FILES = (("model_version", "model_version.txt"), ("preprocess_version", "preprocess_version.txt"))
 Manifest = dict[str, Any]
@@ -106,6 +109,28 @@ def download_model(repo: str, model_dir: str | Path, revision: str = "", token: 
     return Path(path)
 
 
+def local_commit(model_dir: Path) -> str | None:
+    """Commit of the most recent download into model_dir. huggingface_hub writes one .metadata file per
+    downloaded file (lines: commit, etag, timestamp); a file that did not change keeps its older commit."""
+    newest: tuple[float, str] | None = None
+    for meta in (model_dir / ".cache" / "huggingface" / "download").glob("*.metadata"):
+        try:
+            commit, _etag, stamp = meta.read_text(encoding="utf-8").splitlines()[:3]
+            entry = (float(stamp), commit.strip())
+        except (OSError, ValueError):
+            continue
+        if newest is None or entry > newest:
+            newest = entry
+    return newest[1] if newest else None
+
+
+def remote_commit(repo: str, revision: str = "", token: str = "") -> str:
+    """Commit that a tag/branch points to on the Hub right now (one small API call)."""
+    from huggingface_hub import HfApi
+
+    return HfApi(token=token or None).model_info(repo, revision=revision or None).sha
+
+
 # ---------------------------------------------------------------- manifest
 
 def _read_text(path: Path) -> str | None:
@@ -171,15 +196,33 @@ def version_label(version: str, precision: str) -> str:
     return f"{version}-{precision}"
 
 
+def detect_precision(path: Path, chunk: int = 8 * 1024 * 1024) -> str:
+    """'int8' if the ONNX graph contains quantization operators, else 'fp32'. Reads the file in chunks."""
+    tail = b""
+    overlap = max(len(op) for op in QUANT_OPS)
+    try:
+        with path.open("rb") as f:
+            while block := f.read(chunk):
+                data = tail + block
+                if any(op in data for op in QUANT_OPS):
+                    return "int8"
+                tail = data[-overlap:]
+    except OSError:
+        pass
+    return "fp32"
+
+
 def pick_onnx_file(model_dir: Path, precision: str) -> tuple[Path, str] | None:
-    int8 = [(model_dir / f, "int8") for f in INT8_FILES]
-    fp32 = [(model_dir / FP32_FILE, "fp32")]
-    for path, kind in (fp32 + int8 if precision == "fp32" else int8 + fp32):
-        if path.exists():
-            if kind != precision:
-                log.warning("onnx_precision=%s not found, using %s", precision, path.name)
-            return path, kind
-    return None
+    """Pick the ONNX file for ONNX_PRECISION and return it with the precision it really has."""
+    names = [FP32_FILE, *INT8_FILES] if precision == "fp32" else [*INT8_FILES, FP32_FILE]
+    found = [(model_dir / n, detect_precision(model_dir / n)) for n in names if (model_dir / n).exists()]
+    if not found:
+        return None
+    path, kind = next(((p, k) for p, k in found if k == precision), found[0])
+    if kind != precision:
+        log.warning("onnx_precision=%s but no %s model in %s, using %s (%s)",
+                    precision, precision, model_dir, path.name, kind)
+    return path, kind
 
 
 # ---------------------------------------------------------------- classifier

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     hf_model_revision: str = ""  # tag/nhánh/commit trên HF Hub, vd "v3"; trống = main
     hf_token: str = ""
     hf_download_on_start: bool = False  # true = tải/cập nhật model từ HF mỗi lần khởi động
+    # >0 = kiểm tra HF mỗi N phút; có commit mới thì tải và đổi model ngay, không cần khởi động lại
+    hf_auto_update_minutes: int = 0
     model_dir: str = "./models"
     baseline_path: str = "./models/baseline.joblib"
     model_backend: Literal["auto", "onnx", "baseline"] = "auto"

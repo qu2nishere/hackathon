@@ -50,9 +50,13 @@ def _write_baseline(model_dir: Path) -> None:
     joblib.dump(pipe, model_dir / "baseline.joblib")
 
 
+INT8_BYTES = b"onnx-graph DynamicQuantizeLinear MatMulInteger weights"
+FP32_BYTES = b"onnx-graph MatMul Add Softmax weights"
+
+
 def _write_onnx_files(model_dir: Path, *names: str, version: str = "visobert-scam-v1.0-fp32") -> None:
     for n in names:
-        (model_dir / n).write_bytes(b"onnx")
+        (model_dir / n).write_bytes(FP32_BYTES if n == "model_fp32.onnx" else INT8_BYTES)
     (model_dir / "model_version.txt").write_text(version + "\n")
     (model_dir / "preprocess_version.txt").write_text(PREPROCESS_VERSION + "\n")
     (model_dir / "preprocess_config.json").write_text(json.dumps({"segment": False}))
@@ -155,3 +159,40 @@ def test_sklearn_version_read_from_old_metrics_file(model_dir):
 ])
 def test_version_label(version, precision, label):
     assert tc.version_label(version, precision) == label
+
+
+def test_fp32_uploaded_as_model_onnx_is_labelled_fp32(model_dir, monkeypatch):
+    """The model team uploaded the FP32 export under the name model.onnx (12/12/2026)."""
+    monkeypatch.setattr(tc, "OnnxBackend", FakeOnnx)
+    _write_onnx_files(model_dir, "model.onnx", version="visobert-scam-v3.0-fp32")
+    (model_dir / "model.onnx").write_bytes(FP32_BYTES)
+    clf = tc.TextClassifier.load(_settings(model_dir))
+    assert clf.backend.onnx_file.name == "model.onnx"
+    assert clf.version == "visobert-scam-v3.0-fp32"
+
+
+def test_int8_requested_prefers_the_real_int8_file(model_dir, monkeypatch):
+    monkeypatch.setattr(tc, "OnnxBackend", FakeOnnx)
+    _write_onnx_files(model_dir, "model.onnx", "model_fp32.onnx")
+    (model_dir / "model.onnx").write_bytes(FP32_BYTES)
+    (model_dir / "model.int8.onnx").write_bytes(INT8_BYTES)
+    clf = tc.TextClassifier.load(_settings(model_dir))
+    assert clf.backend.onnx_file.name == "model.int8.onnx" and clf.version.endswith("-int8")
+
+
+def test_detect_precision_finds_marker_across_chunk_boundary(tmp_path):
+    f = tmp_path / "m.onnx"
+    f.write_bytes(b"x" * 10 + b"MatMulInteger" + b"y" * 10)
+    assert tc.detect_precision(f, chunk=16) == "int8"
+    f.write_bytes(b"x" * 64)
+    assert tc.detect_precision(f, chunk=16) == "fp32"
+
+
+def test_local_commit_is_the_most_recent_download(model_dir):
+    meta = model_dir / ".cache" / "huggingface" / "download"
+    meta.mkdir(parents=True)
+    (meta / "model.onnx.metadata").write_text("old1111\netag\n100.5\n")
+    (meta / "baseline.joblib.metadata").write_text("new2222\netag\n200.0\n")
+    (meta / "broken.metadata").write_text("garbage")
+    assert tc.local_commit(model_dir) == "new2222"
+    assert tc.local_commit(model_dir / "missing") is None

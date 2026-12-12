@@ -84,6 +84,12 @@ if "%RUN%"=="0" (
   echo Xong. Chay server: run\run_server.bat --no-pull
   goto done
 )
+netstat -ano | findstr /r /c:":%PORT% .*LISTENING" >nul
+if not errorlevel 1 (
+  echo [LOI] Cong %PORT% dang co chuong trinh khac dung - thuong la server cu van dang chay.
+  echo       Tat server cu bang Ctrl+C o cua so do, hoac dat set PORT=8001 roi chay lai.
+  goto fail
+)
 echo [4/4] Server chay tai http://localhost:%PORT%   kiem tra: http://localhost:%PORT%/health   Ctrl+C de dung
 "%VPY%" -m uvicorn app.main:app --reload --port %PORT%
 goto done

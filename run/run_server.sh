@@ -64,5 +64,11 @@ if [ "$RUN" = 0 ]; then
   echo "Xong. Chạy server: run/run_server.sh --no-pull"
   exit 0
 fi
+if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "LỖI: cổng $PORT đang có chương trình khác dùng (thường là server cũ vẫn đang chạy)."
+  echo "  Tắt server cũ (Ctrl+C ở cửa sổ đó) hoặc chạy: lsof -ti tcp:$PORT | xargs kill"
+  echo "  Hoặc dùng cổng khác: PORT=8001 run/run_server.sh --no-pull"
+  exit 1
+fi
 echo "[4/4] Server chạy tại http://localhost:$PORT  (kiểm tra: http://localhost:$PORT/health — Ctrl+C để dừng)"
 exec "$VPY" -m uvicorn app.main:app --reload --port "$PORT"

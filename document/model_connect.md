@@ -19,6 +19,14 @@ train_*.py ─▶ export_onnx.py ─▶ publish_model.py ──(1 commit + tag v
                          server: HF_MODEL_REVISION=vN → scripts/pull_model.py ◀┘
 ```
 
+> **Quan trọng (từ 12/12/2026 17:45):** server đang chạy chế độ **tự cập nhật theo `main`** (`HF_AUTO_UPDATE_MINUTES=10`).
+> Mọi thứ đẩy lên `main` sẽ được server tải và dùng **trong vòng 10 phút**, không ai cần làm gì. Vì vậy:
+> - Mỗi lần đẩy phải là một bản **hoàn chỉnh, đã kiểm tra** (model + tokenizer + metadata trong **một commit**).
+>   Đẩy nhiều commit lẻ thì server có thể lấy một trạng thái nửa vời ở giữa.
+> - Bản thử nghiệm: đẩy sang nhánh khác hoặc repo khác, không đẩy lên `main`.
+> - Server tự nhận ra `model.onnx` là INT8 hay FP32 bằng cách đọc file, nên đặt tên sai không làm hỏng server,
+>   nhưng giữ đúng quy ước vẫn tốt hơn (INT8 nhẹ hơn khoảng 3 lần — 134 MB so với 390 MB — và thường chạy nhanh hơn trên CPU).
+
 ## 2. Vì sao phải theo quy trình này
 
 | Vấn đề đã gặp | Quy trình xử lý |
@@ -58,6 +66,7 @@ ngay trong notebook.
       viết bản tiền xử lý riêng. `PREPROCESS_VERSION` hiện là `"2"`.
 - [ ] Baseline lưu bằng **scikit-learn 1.8.x**. Muốn đổi bản → báo người làm server trước (hai bên phải cùng đổi).
 - [ ] ONNX xuất bằng `export_onnx.py` (đặt tên file đúng chuẩn: `model.onnx` = INT8, `model_fp32.onnx` = FP32).
+      Server tự đọc file để biết INT8 hay FP32, nhưng giữ đúng tên thì `ONNX_PRECISION` mới chọn được bản mong muốn.
 - [ ] Xem `onnx_verify.json`: nếu `parity_passed: false` thì ghi rõ khi báo server (server có thể chọn chạy FP32).
 - [ ] File metrics truyền vào `--metrics` là metrics **của đúng bản đang đẩy** (không dùng file của lần train khác).
 - [ ] Mỗi lần đẩy dùng **tag mới**, tăng dần: `v2`, `v3`, … (`v1` là bản đang có trên repo).
@@ -165,10 +174,13 @@ Ràng buộc kỹ thuật phía server (đừng đổi nếu chưa báo):
 | Server báo `model_mismatch preprocess_version` | Train trên code cũ | `git pull`, train lại |
 | Server báo `onnx_load_failed` | Thiếu tokenizer/config hoặc ONNX hỏng | Kiểm tra lại bằng `pull_model.py` (mục 5.4) |
 
-## 8. Tình trạng hiện tại của repo (12/12/2026)
+## 8. Tình trạng hiện tại của repo (12/12/2026, 17:30)
 
-- Bản đang có là **v1** nhưng **chưa có tag và `manifest.json`**; server đang tải từ `main`.
-- Bản v1 hoạt động trên server: `/health` báo `visobert-scam-v1.0-int8`, `model_loaded: true`.
-- Việc cần làm ở lần đẩy tới: đẩy v2/v3 bằng `publish_model.py`. Không cần sửa lại v1.
+- `main` @ `092f7f0`: *Upload visobert-scam-v3.0-fp32 ONNX (val F1=0.9412, test F1=0.9038, no-accent F1=0.8679)*,
+  cùng baseline_v3 (test F1=0.9412). Đẩy tay, **chưa có tag và `manifest.json`** → server đang tải từ `main`.
+- `model.onnx` hiện là bản **FP32** (390 MB, không có phép lượng tử hoá), khác quy ước `model.onnx` = INT8.
+  `model_fp32.onnx` vẫn là bản của commit v1. Server đã tự nhận ra và gắn nhãn `visobert-scam-v3.0-fp32`.
+- Cần làm ở lần đẩy tới: dùng `publish_model.py` với tag (`v3`), thư mục `--onnx-dir` là output của `export_onnx.py`
+  để `model.onnx` = INT8 (nhanh, ~130 MB) và `model_fp32.onnx` = FP32 của **cùng** phiên bản.
 
 Liên hệ phía server: A (nhóm 2). Mọi thay đổi về định dạng file, tiền xử lý hoặc phiên bản thư viện → báo trước khi đẩy.

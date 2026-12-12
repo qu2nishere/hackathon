@@ -48,18 +48,31 @@ Mục `CẢNH BÁO` (nếu có) phải được xử lý hoặc báo nhóm model
 | `HF_MODEL_REPO` | `morex3/scamshield-vi-model` | Repo model |
 | `HF_MODEL_REVISION` | trống (= `main`) | Tag cần dùng, vd `v3`. Khi đã có tag thì luôn điền |
 | `HF_TOKEN` | trống | Token **Read**, chỉ cần khi repo private. Không commit |
+| `HF_AUTO_UPDATE_MINUTES` | `0` (`.env.example`: `10`) | >0: server kiểm tra HF mỗi N phút; có commit mới thì tải (ghim đúng commit đó), nạp và **đổi model ngay, không cần khởi động lại**. Bản mới nạp lỗi thì giữ model cũ. Lần kiểm tra đầu chạy ngay sau khi khởi động |
 | `HF_DOWNLOAD_ON_START` | `false` | `true` = tải/cập nhật mỗi lần khởi động (dùng khi đĩa máy chủ không giữ file giữa các lần chạy) |
 | `MODEL_DIR` / `BASELINE_PATH` | `./models`, `./models/baseline.joblib` | Nơi chứa model |
 | `MODEL_BACKEND` | `auto` | `auto`/`onnx`: ONNX trước, lỗi thì baseline. `baseline`: baseline trước, lỗi thì ONNX |
 | `ONNX_PRECISION` | `int8` | `int8` nạp `model.onnx`; `fp32` nạp `model_fp32.onnx` (tải bằng `pull_model.py --fp32`, ~390 MB) |
 
-### 2.3. Đổi sang bản mới
+### 2.3. Xem nhóm model đã đẩy gì lên
+```bash
+python scripts/model_status.py        # tag, 5 commit gần nhất, bản server đang cấu hình và bản trên máy này
+```
+Trên web: trang repo → tab **Files and versions** → **History** (danh sách commit), ô chọn nhánh/tag phía trên
+danh sách file. Muốn thấy hoạt động mới trên trang chủ HF: đăng nhập và **Follow** tài khoản `morex3`.
+
+### 2.4. Đổi sang bản mới
+**Mặc định (đang dùng):** `HF_MODEL_REVISION` để trống + `HF_AUTO_UPDATE_MINUTES=10` → server tự theo commit mới nhất
+trên `main`, chậm nhất 10 phút sau khi nhóm model đẩy. Log: `model_update_found` → `model_updated <cũ> -> <mới>`.
+Không cần làm gì thêm. Muốn **ghim** một bản (vd khi demo): đặt tag vào `HF_MODEL_REVISION`, hoặc `HF_AUTO_UPDATE_MINUTES=0`.
+
+Đổi tay theo tag:
 1. Nhóm model báo tag mới (vd `v3`).
 2. Sửa `.env`: `HF_MODEL_REVISION=v3`.
 3. `python scripts/pull_model.py` → khởi động lại server → `GET /health` → `pytest -q tests/test_golden.py`.
 4. Quay lại bản cũ: đặt lại tag cũ và chạy lại bước 3.
 
-### 2.4. Đọc log khi khởi động
+### 2.5. Đọc log khi khởi động
 | Log | Nghĩa |
 |---|---|
 | `loaded onnx model version=visobert-scam-v1.0-int8 file=model.onnx` | Đang dùng viSoBERT INT8 |
@@ -72,9 +85,10 @@ Mục `CẢNH BÁO` (nếu có) phải được xử lý hoặc báo nhóm model
 | `no text model available` | Chạy chế độ rules-only |
 
 Nhãn `model_version` trong `/health` lấy phần tên từ manifest (hoặc `model_version.txt`) và **đuôi `-int8`/`-fp32` theo
-file thực sự được nạp**, không theo nội dung file text.
+nội dung file ONNX thực sự được nạp** (có phép lượng tử hoá `MatMulInteger`/`DynamicQuantizeLinear` hay không), không
+theo tên file hay file text.
 
-### 2.5. Docker
+### 2.6. Docker
 `Dockerfile` copy `server/models/` vào image (bỏ `model_fp32.onnx` qua `.dockerignore`). Hai cách:
 ```bash
 # A. Tải sẵn trên máy rồi build
@@ -135,7 +149,7 @@ Sau đó nhắn người làm server: tag mới + tóm tắt metrics.
 ## 4. Phân quyền
 - Chủ repo vào **Settings** của repo (hoặc tạo Organization chung trên HF) để thêm thành viên.
 - Server dùng token **Read**, người huấn luyện dùng token **Write**. Token chỉ để trong `.env` / biến môi trường.
-- Bấm **Watch** trên trang repo để nhận thông báo khi có commit mới.
+- Theo dõi bản mới: tab **Files and versions** → **History**, hoặc `python scripts/model_status.py` (mục 2.3).
 
 ## 5. Chiều ngược lại: dữ liệu từ server cho nhóm model (bước sau)
 Tin bị nhận nhầm và phản hồi "Báo sai" (`server/feedback/*.jsonl`) có thể đẩy lên một repo **dataset private**
@@ -143,8 +157,8 @@ Tin bị nhận nhầm và phản hồi "Báo sai" (`server/feedback/*.jsonl`) c
 (`feedbackIncludeText`); còn lại chỉ có hash và nhãn (`AGENTS.md`, mục quyền riêng tư).
 
 ## 6. Tình trạng repo lúc viết (12/12/2026)
-- Repo có bản v1: `model.onnx` (INT8, 134 MB), `model_fp32.onnx`, `baseline.joblib`, tokenizer, metrics. **Chưa có tag
-  và chưa có `manifest.json`** → server để `HF_MODEL_REVISION` trống (dùng `main`) cho tới khi có tag.
+- 17:30: `main` @ `092f7f0` có viSoBERT v3 **FP32 đặt tên `model.onnx`** (390 MB) và baseline_v3. **Chưa có tag và chưa
+  có `manifest.json`** → server để `HF_MODEL_REVISION` trống (dùng `main`) cho tới khi có tag. Chi tiết: `model_connect.md` mục 8.
 - `model_version.txt` ghi `visobert-scam-v1.0-fp32` dù `model.onnx` là INT8; server đã tự sửa nhãn thành `-int8`.
 - `onnx_verify.json`: INT8 lệch tối đa 0.033 (> 0.02).
 - `final_test_metrics.json` chấm `baseline_v3`/`visobert_v3`, chưa chắc khớp model v1 trên repo → không dùng số này
