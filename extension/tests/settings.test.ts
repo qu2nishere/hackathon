@@ -5,8 +5,8 @@ import { getSettings, saveSettings } from '@/lib/settings';
 beforeEach(() => fakeBrowser.reset());
 
 it('requires fresh consent after upgrading from filtered scanning', async () => {
-  await fakeBrowser.storage.local.set({ settings: { consentGiven: true, enabled: true, mode: 'prefilter', showSafeBadge: true } });
-  expect(await getSettings()).toMatchObject({ consentGiven: false, enabled: false, showSafeBadge: true });
+  await fakeBrowser.storage.local.set({ settings: { consentGiven: true, enabled: true, mode: 'prefilter', analyzeImages: false } });
+  expect(await getSettings()).toMatchObject({ consentGiven: false, enabled: false, analyzeImages: false });
   await saveSettings({ consentGiven: true });
   expect(await getSettings()).toMatchObject({ consentGiven: true, enabled: false });
   expect(await getSettings()).not.toHaveProperty('mode');

@@ -181,7 +181,7 @@ export default defineBackground(() => {
     if (_sender.id !== browser.runtime.id) return;
     const run = (): Promise<unknown> | null => {
       switch (msg?.type) {
-        case 'ANALYZE': return analyze(msg.payload, msg.own);
+        case 'ANALYZE': return analyze(msg.payload);
         case 'FEEDBACK': return handleFeedback(msg);
         case 'HEALTH': return handleHealth();
         case 'FETCH_IMAGE': return handleFetchImage(msg.url, msg.platform);

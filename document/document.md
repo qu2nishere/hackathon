@@ -392,7 +392,7 @@ export interface PlatformAdapter {
 - Nếu container chưa có (SPA chưa tải xong / người dùng đổi cuộc trò chuyện) → thử lại mỗi 1s, tối đa 30 lần; đồng thời lắng nghe thay đổi URL (`popstate`, patch `history.pushState`) để gắn lại observer.
 - **Debounce** 300 ms, gom các node mới rồi xử lý theo lô.
 - Đánh dấu phần tử đã xử lý bằng `el.dataset.scamshieldChecked = "1"` để không xử lý lại.
-- Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 20 tin gần nhất** (tránh gửi cả lịch sử).
+- Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 50 tin gần nhất** (tránh gửi cả lịch sử). Vị trí bắt đầu được đánh dấu bằng vạch xanh lá và cố định; tin mới đến bên dưới vẫn được quét, tin cũ nạp thêm phía trên vạch thì bỏ qua.
 - Bỏ qua tin `isIncoming === false` (trừ khi bật cài đặt "Quét cả tin của tôi" — mặc định tắt).
 
 ### 6.6. Điều kiện gửi (không dựa trên nội dung)
@@ -404,7 +404,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 | Tin rỗng: không có chữ, không có link, không có ảnh (sticker, emoji động…) | Không có gì để phân tích |
 | Tin đã gửi rồi (trùng hash trong cache) | Tránh gửi lặp |
 | Nền tảng bị tắt, extension bị tắt, hoặc chưa đồng ý quyền riêng tư | Người dùng kiểm soát |
-| Tin cũ hơn 20 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
+| Tin cũ hơn 50 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
 
 - Văn bản được gửi **nguyên gốc**: client không bỏ dấu, không chuẩn hoá, không xoá ký tự lạ. Server cần thấy đúng những gì kẻ lừa đảo gửi để chống lách (mục 8.3).
 - Client **không** hiển thị kết luận nào khi chưa có phản hồi từ server (chỉ "Đang kiểm tra…" hoặc "Chưa kiểm tra được").
@@ -432,9 +432,9 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ```
 
 ### 6.10. Cache (`background/cache.ts`)
-- Khoá: `sha256(text + "|" + links.join(",") + "|" + imageHashes.join(","))`.
+- Khoá SHA-256 phân biệt máy chủ, nền tảng, chiều tin, văn bản gốc, danh sách href và mã băm toàn bộ từng ảnh.
 - Lưu `chrome.storage.session` (mất khi đóng trình duyệt), TTL 6 giờ, tối đa 500 mục (LRU).
-- Không lưu văn bản gốc trong cache, chỉ lưu hash → kết quả.
+- Chỉ lưu mã băm và kết quả rút gọn. Với link, lưu vị trí trong danh sách href và mức rủi ro. Không lưu URL đầy đủ, văn bản, ảnh, OCR hoặc QR.
 
 ### 6.11. Giao diện cảnh báo
 **Badge** (chèn cạnh bong bóng tin, trong Shadow DOM):
@@ -456,8 +456,8 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
   - Việc làm/CTV: "Công việc yêu cầu nạp tiền hoặc đặt cọc trước gần như chắc chắn là lừa đảo."
 - Badge PHẢI không làm vỡ bố cục trang và không chặn thao tác chat bình thường.
 
-### 6.12. Popup & Options
-**Popup:** công tắc bật/tắt toàn cục; công tắc từng nền tảng; thống kê phiên (số tin đã kiểm tra, số cảnh báo); trạng thái kết nối server (xanh/đỏ).
+### 6.12. Side Panel & Options
+**Side Panel** có công tắc bật/tắt toàn cục; công tắc từng nền tảng; thống kê phiên (số tin đã kiểm tra, số cảnh báo); trạng thái kết nối server (xanh/đỏ).
 
 **Options:**
 - Màn hình **đồng ý quyền riêng tư** lần đầu cài (bắt buộc đồng ý mới hoạt động). Nội dung phải nói rõ: *"Mọi tin nhắn người khác gửi cho bạn trên các trang đã bật sẽ được gửi lên máy chủ ScamShield để phân tích. Máy chủ không lưu nội dung tin nhắn. Không gửi tên, ảnh đại diện hay mã cuộc trò chuyện."*
@@ -470,7 +470,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ```json
 {
   "consentGiven": false,
-  "enabled": true,
+  "enabled": false,
   "platforms": { "zalo": true, "messenger": true, "telegram": true, "discord": true },
   "serverUrl": "https://<SERVER_DOMAIN>",
   "analyzeImages": true,
@@ -1069,6 +1069,7 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 ## 18. Nhật ký thay đổi
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
+| 12/12/2026 | 2.0.1 | Codex | Đồng bộ Side Panel và cache phiên. Bảo vệ mặc định tắt. Cấu hình còn trường `mode` cần đồng ý lại. API mục 7 giữ nguyên. |
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
 | 12/12/2026 | 2.0 | — | **Đổi kiến trúc: client mỏng, server quyết định.** Client đẩy mọi tin nhắn đến, bỏ bộ lọc từ khoá và trường `client.mode`/`client.prefilter_score`; server thêm chuẩn hoá chống lách (`PREPROCESS_VERSION = 2`), trích link từ văn bản, cache theo hash, rate limit 300/phút. ADR 004 thay ADR 003 |
 | 12/12/2026 | 1.2 | — | Server chạy chế độ rules-only khi chưa có model (không trả 503 nữa); thêm golden test chạy với model thật |
