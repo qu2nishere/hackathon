@@ -807,6 +807,7 @@ CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 | `is_hard_negative` | int | 1 nếu là tin bình thường dễ nhầm |
 | `annotator` | string | Người gán nhãn |
 | `group_id` | string | ID mẫu gốc; các biến thể synthetic của cùng mẫu dùng chung để không bị chia vào nhiều tập |
+| `train_only` | int | `1`: được học nhưng không bao giờ vào val/test (nhãn nháp, nghi máy sinh, synthetic); mặc định `0` |
 
 ### 9.4. Hướng dẫn gán nhãn (tóm tắt — chi tiết trong `LABELING_GUIDE.md`)
 - `scam = 1` khi tin có **ý đồ** chiếm đoạt tiền/tài khoản/thông tin: yêu cầu chuyển tiền cho mục đích không rõ ràng, đòi OTP/mật khẩu, link đăng nhập giả, hứa lợi nhuận phi lý, giả danh tổ chức.

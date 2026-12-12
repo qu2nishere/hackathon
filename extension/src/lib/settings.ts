@@ -15,7 +15,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   consentGiven: false,
-  enabled: true,
+  enabled: false,
   platforms: { zalo: true, messenger: true, telegram: true, discord: true },
   serverUrl: DEFAULT_SERVER_URL,
   mode: 'prefilter',

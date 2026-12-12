@@ -47,7 +47,8 @@ Mẫu: [template.csv](template.csv). Lưu dạng **CSV UTF-8**.
 | `is_hard_negative` | Người | `1` nếu là tin bình thường nhưng dễ nhầm |
 | `annotator` | Người | `A` hoặc `B` |
 | `source_url` (*) | Người | Link bài báo hoặc dataset; để trống nếu là tin cá nhân |
-| `needs_review` (*) | Người | `1` nếu chưa chắc; phải về `0` trước khi chia tập |
+| `needs_review` (*) | Người | `1` nếu chưa chắc; `clean.py` bỏ dòng này, trừ khi `train_only=1` |
+| `train_only` (*) | Người | `1`: được học nhưng không bao giờ vào val/test (nhãn nháp, nghi máy sinh, synthetic); mặc định `0` |
 | `id` | Script | Để trống |
 | `has_link` | Script | Để trống |
 | `group_id` (*) | Script | Các tin gần giống nhau có chung mã |

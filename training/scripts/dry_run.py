@@ -5,6 +5,7 @@ Generates a synthetic Vietnamese test dataset covering all edge cases:
 - Exact duplicates & near-duplicates (tests group_id anti-leakage)
 - Appendix A sample (must be dropped by clean.py)
 - needs_review=1 sample (must be dropped by clean.py)
+- needs_review=1 + train_only=1 sample (must be kept, ONLY in train.csv)
 - team_written & synthetic samples (must ONLY go to train.csv)
 
 Runs: clean.py -> split.py -> train_baseline.py -> train_visobert.py -> export_onnx.py
@@ -28,6 +29,7 @@ from clean import APPENDIX_A_MESSAGES, SCHEMA_COLUMNS
 from preprocess import preprocess
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
+TRAIN_ONLY_DRAFT_TEXT = "Nhãn nháp chưa duyệt: mời góp vốn lãi cao, nhắn riêng để vào nhóm kín"
 
 
 def generate_dummy_dataset(out_csv: Path) -> None:
@@ -145,7 +147,9 @@ def generate_dummy_dataset(out_csv: Path) -> None:
             "group_id": "",
         }
     )
-    # 5. Synthetic & team_written samples (MUST only appear in train.csv)
+    # 5. needs_review=1 but train_only=1 (MUST only appear in train.csv)
+    rows.append({**rows[-1], "text": TRAIN_ONLY_DRAFT_TEXT, "train_only": 1})
+    # 6. Synthetic & team_written samples (MUST only appear in train.csv)
     for k in range(10):
         rows.append(
             {
@@ -249,6 +253,13 @@ def main() -> int:
                 str(splits_dir),
             ]
         )
+
+        split_texts = {
+            name: pd.read_csv(splits_dir / f"{name}.csv")["text"].tolist()
+            for name in ("train", "val", "test")
+        }
+        assert TRAIN_ONLY_DRAFT_TEXT in split_texts["train"], "train_only draft row missing from train!"
+        assert TRAIN_ONLY_DRAFT_TEXT not in split_texts["val"] + split_texts["test"]
 
         # 4. Train baseline
         _run(
