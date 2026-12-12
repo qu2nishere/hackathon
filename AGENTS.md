@@ -17,6 +17,8 @@ nhắn đến (văn bản gốc) và chỉ hiển thị kết quả. Mọi logic
 - Extension: `cd extension && npm install && npm run dev` | test: `npm test` | typecheck: `npm run compile`
 - Server: `cd server && source .venv/bin/activate && uvicorn app.main:app --reload --port 8000`
   | test: `pytest -q` | lint: `ruff check app tests`
+- Server một lệnh (cài + tải model + chạy): `run/run_server.sh` (Windows: `run\run_server.bat`)
+- Model: `cd server && python scripts/pull_model.py` (tải từ HF theo `.env`) | đẩy model: `training/scripts/publish_model.py` — xem `document/model-sync.md`
 - Baseline: `python training/scripts/train_baseline.py`
 
 ## Quy tắc BẮT BUỘC
