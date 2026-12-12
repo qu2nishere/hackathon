@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ClipboardEvent, useCallback, useEffect, useState } from 'react';
 import { PLATFORM_LIST, PlatformIcon } from '@/components/PlatformIcons';
-import { CATEGORY_LABEL, CLIENT_VERSION, MAX_LINKS, MAX_TEXT_LENGTH } from '@/lib/constants';
+import { encodeImageBlob } from '@/content/extract/images';
+import { CATEGORY_LABEL, CLIENT_VERSION, MAX_IMAGES, MAX_LINKS, MAX_TEXT_LENGTH } from '@/lib/constants';
 import { sha256 } from '@/lib/hash';
-import type { AnalyzeReply, ContentMessage, ExtMessage, LatestMessageReply } from '@/lib/messages';
+import type {
+  AnalyzeReply,
+  ContentMessage,
+  ExtMessage,
+  InjectDemoReply,
+  LatestMessageReply,
+  LiveMessageUpdate,
+} from '@/lib/messages';
 import type { Settings } from '@/lib/settings';
 import type { AnalyzeRequest, AnalyzeResponse, ImagePayload, Platform } from '@/lib/types';
 
@@ -11,6 +19,10 @@ interface MessageCheckPageProps {
   onRequireConsent: () => void;
   onChecked: () => void;
 }
+
+const PLATFORM_NAME: Record<Platform, string> = Object.fromEntries(
+  PLATFORM_LIST.map((p) => [p.key, p.label]),
+) as Record<Platform, string>;
 
 const LEVEL_META = {
   safe: {
@@ -30,62 +42,127 @@ const LEVEL_META = {
   },
 } as const;
 
-/** Trang 2 của Popup: hiển thị thông tin tin nhắn (tự lấy từ khung chat hoặc nhập tay) và nút gửi kiểm tra. */
+/** Trang 2: tự động nhận diện nền tảng, tự nạp tin nhắn + ảnh mới nhất từ khung chat đang mở và cho phép gửi kiểm tra. */
 export function MessageCheckPage({ settings, onRequireConsent, onChecked }: MessageCheckPageProps) {
-  const [platform, setPlatform] = useState<Platform>('zalo');
+  const [detectedPlatform, setDetectedPlatform] = useState<Platform | null>(null);
+  const [hasDetectedMessage, setHasDetectedMessage] = useState(false);
   const [text, setText] = useState('');
   const [links, setLinks] = useState<string[]>([]);
-  const [linkInput, setLinkInput] = useState('');
   const [images, setImages] = useState<ImagePayload[]>([]);
-  const [sourceNote, setSourceNote] = useState<string>('');
-  const [loadingTab, setLoadingTab] = useState(false);
   const [sending, setSending] = useState(false);
+  const [injectingDemo, setInjectingDemo] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadLatestFromTab = useCallback(async () => {
-    setLoadingTab(true);
-    setErrorMsg(null);
-    try {
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id) {
-        setSourceNote('Dán hoặc nhập nội dung tin nhắn bạn muốn kiểm tra.');
-        return;
-      }
-      const reply = (await browser.tabs.sendMessage(tab.id, {
-        type: 'GET_LATEST_MESSAGE',
-      } satisfies ContentMessage)) as LatestMessageReply | undefined;
+  const applyIncoming = useCallback(
+    (data: { platform: Platform; text: string; links: string[]; images: ImagePayload[] }) => {
+      setDetectedPlatform(data.platform);
+      setHasDetectedMessage(true);
+      setText(data.text);
+      setLinks(data.links);
+      setImages(data.images);
+      setResult(null);
+      setErrorMsg(null);
+    },
+    [],
+  );
 
-      if (reply?.ok) {
-        setPlatform(reply.platform);
-        setText(reply.text);
-        setLinks(reply.links);
-        setImages(reply.images);
-        setResult(null);
-        setSourceNote('Đã lấy tin nhắn gần nhất từ cuộc trò chuyện đang mở.');
-      } else {
-        setSourceNote('Không thấy tin nhắn mới trên trang này — bạn có thể dán nội dung bên dưới.');
-      }
-    } catch {
-      setSourceNote('Bạn có thể dán tin nhắn cần kiểm tra từ bất kỳ ứng dụng nào.');
-    } finally {
-      setLoadingTab(false);
-    }
+  const sendTabAction = useCallback(async <T,>(action: ContentMessage): Promise<T | undefined> => {
+    return (await browser.runtime.sendMessage({
+      type: 'TAB_ACTION',
+      action,
+    } satisfies ExtMessage)) as T | undefined;
   }, []);
 
+  const loadLatestFromTab = useCallback(async () => {
+    try {
+      const reply = await sendTabAction<LatestMessageReply>({ type: 'GET_LATEST_MESSAGE' });
+
+      if (reply?.ok) {
+        setDetectedPlatform(reply.platform);
+        if (reply.hasMessage) {
+          applyIncoming(reply);
+        } else {
+          setHasDetectedMessage(false);
+        }
+      } else {
+        setDetectedPlatform(null);
+        setHasDetectedMessage(false);
+      }
+    } catch {
+      setDetectedPlatform(null);
+      setHasDetectedMessage(false);
+    }
+  }, [applyIncoming, sendTabAction]);
+
+  // Tự động nạp khi mở trang, khi chuyển tab và khi có tin nhắn/ảnh mới xuất hiện trong khung chat
   useEffect(() => {
     void loadLatestFromTab();
-  }, [loadLatestFromTab]);
 
-  const addLink = () => {
-    const clean = linkInput.trim();
-    if (!clean || links.length >= MAX_LINKS) return;
-    if (!links.includes(clean)) setLinks((prev) => [...prev, clean]);
-    setLinkInput('');
+    const onRuntimeMessage = (
+      msg: LiveMessageUpdate,
+      sender: { tab?: { active?: boolean } },
+    ) => {
+      if (msg?.type === 'LATEST_MESSAGE_UPDATED' && sender.tab?.active !== false) {
+        applyIncoming(msg);
+      }
+    };
+    const onTabActivated = () => void loadLatestFromTab();
+    const onTabUpdated = (_tabId: number, info: { status?: string }) => {
+      if (info.status === 'complete') void loadLatestFromTab();
+    };
+
+    browser.runtime.onMessage.addListener(onRuntimeMessage);
+    browser.tabs?.onActivated?.addListener(onTabActivated);
+    browser.tabs?.onUpdated?.addListener(onTabUpdated);
+    return () => {
+      browser.runtime.onMessage.removeListener(onRuntimeMessage);
+      browser.tabs?.onActivated?.removeListener(onTabActivated);
+      browser.tabs?.onUpdated?.removeListener(onTabUpdated);
+    };
+  }, [applyIncoming, loadLatestFromTab]);
+
+  // Cho phép dán ảnh trực tiếp bằng Ctrl+V nếu người dùng muốn kiểm tra ảnh thủ công
+  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = [...(e.clipboardData?.items ?? [])].filter((it) => it.type.startsWith('image/'));
+    if (!items.length) return;
+    const added: ImagePayload[] = [];
+    for (const item of items) {
+      if (images.length + added.length >= MAX_IMAGES) break;
+      const file = item.getAsFile();
+      if (!file) continue;
+      const encoded = await encodeImageBlob(file);
+      if (encoded) added.push(encoded);
+    }
+    if (added.length) {
+      setImages((prev) => [...prev, ...added].slice(0, MAX_IMAGES));
+      setResult(null);
+    }
   };
 
   const removeLink = (target: string) => setLinks((prev) => prev.filter((u) => u !== target));
   const removeImage = (index: number) => setImages((prev) => prev.filter((_, i) => i !== index));
+
+  const handleInjectDemoFromDom = async () => {
+    setInjectingDemo(true);
+    setErrorMsg(null);
+    try {
+      const reply = await sendTabAction<InjectDemoReply>({ type: 'INJECT_DEMO_DOM' });
+      if (!reply?.ok) {
+        setErrorMsg(
+          reply?.reason ??
+            'Hãy mở 1 cuộc trò chuyện trên Messenger, Zalo, Telegram hoặc Discord rồi thử lại.',
+        );
+      } else {
+        await loadLatestFromTab();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(`Chưa kết nối được với tab chat (${msg}).`);
+    } finally {
+      setInjectingDemo(false);
+    }
+  };
 
   const trimmedText = text.trim();
   const hasContent = Boolean(trimmedText || links.length || images.length);
@@ -102,10 +179,10 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
     setResult(null);
     try {
       const payload: AnalyzeRequest = {
-        platform,
+        platform: detectedPlatform ?? 'zalo',
         text: trimmedText.slice(0, MAX_TEXT_LENGTH),
-        links,
-        images: settings.analyzeImages ? images : [],
+        links: links.slice(0, MAX_LINKS),
+        images: settings.analyzeImages ? images.slice(0, MAX_IMAGES) : [],
         lang: 'vi',
         client: {
           version: CLIENT_VERSION,
@@ -136,50 +213,46 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
   };
 
   return (
-    <div className="animate-drawer-open mt-3 flex flex-1 flex-col gap-2.5">
-      {/* Khối thông tin tin nhắn sẽ gửi */}
-      <section className="ui-card flex flex-col gap-2.5 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-bold text-forest-ink">Thông tin tin nhắn</span>
-          <button
-            type="button"
-            disabled={loadingTab}
-            onClick={() => void loadLatestFromTab()}
-            className="rounded-lg border border-forest-line bg-forest-paper px-2.5 py-1 text-[11.5px] font-semibold text-forest-deep transition-colors hover:bg-forest-mint disabled:opacity-50"
-          >
-            {loadingTab ? 'Đang lấy…' : 'Lấy tin từ khung chat'}
-          </button>
+    <div className="animate-drawer-open mt-3 flex flex-1 flex-col gap-3">
+      {/* Trạng thái tự động nhận diện & nạp từ cuộc trò chuyện đang mở */}
+      <div
+        className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-[12.5px] shadow-soft ${
+          detectedPlatform
+            ? 'border-forest-leaf/30 bg-forest-mint/65 text-forest-deep'
+            : 'border-forest-line bg-white text-forest-muted'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {detectedPlatform ? (
+            <>
+              <PlatformIcon platform={detectedPlatform} size={20} />
+              <span className="truncate font-semibold">
+                {hasDetectedMessage
+                  ? `Tự động nạp từ ${PLATFORM_NAME[detectedPlatform]}`
+                  : `Đã kết nối ${PLATFORM_NAME[detectedPlatform]} — mở 1 đoạn chat`}
+              </span>
+            </>
+          ) : (
+            <span className="leading-snug">
+              Mở Zalo, Messenger, Telegram hoặc Discord để tự động nạp tin nhắn
+            </span>
+          )}
         </div>
+        <button
+          type="button"
+          onClick={() => void loadLatestFromTab()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-forest-deep ring-1 ring-forest-line hover:bg-forest-mint/50"
+        >
+          {detectedPlatform && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-forest-leaf" />}
+          Làm mới
+        </button>
+      </div>
 
-        {/* Chọn nền tảng */}
-        <div className="flex items-center gap-1.5" role="group" aria-label="Nền tảng tin nhắn">
-          {PLATFORM_LIST.map((p) => {
-            const selected = platform === p.key;
-            return (
-              <button
-                key={p.key}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => setPlatform(p.key)}
-                className={`flex flex-1 items-center justify-center gap-1 rounded-xl border py-1.5 text-[11.5px] font-semibold transition-colors ${
-                  selected
-                    ? 'border-forest-leaf bg-forest-mint text-forest-deep'
-                    : 'border-forest-line bg-white text-forest-muted hover:bg-forest-paper'
-                }`}
-              >
-                <PlatformIcon platform={p.key} size={16} />
-                <span className="truncate">{p.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {sourceNote && <p className="text-[11.5px] leading-snug text-forest-muted">{sourceNote}</p>}
-
-        {/* Nội dung văn bản */}
+      {/* Khối hiển thị nội dung tin nhắn, link và hình ảnh đã nạp */}
+      <section className="ui-card flex flex-col gap-3 p-3.5">
         <div>
           <div className="mb-1 flex items-center justify-between text-[12px] font-semibold text-forest-muted">
-            <label htmlFor="preview-text">Nội dung văn bản</label>
+            <label htmlFor="preview-text">Nội dung tin nhắn</label>
             <span className="text-[11px] font-normal">
               {text.length}/{MAX_TEXT_LENGTH}
             </span>
@@ -189,76 +262,33 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
             rows={4}
             maxLength={MAX_TEXT_LENGTH}
             value={text}
+            onPaste={(e) => void handlePaste(e)}
             onChange={(e) => {
               setText(e.target.value);
               setResult(null);
             }}
-            placeholder="Dán nội dung tin nhắn cần kiểm tra tại đây…"
-            className="w-full resize-none rounded-xl border border-forest-line bg-forest-paper/60 p-2.5 text-[13px] leading-relaxed text-forest-ink placeholder:text-forest-muted/60 focus:border-forest-leaf focus:bg-white"
+            placeholder="Tin nhắn đến sẽ tự hiện tại đây (hoặc dán tin nhắn / ảnh bằng Ctrl+V)…"
+            className="w-full resize-none rounded-xl border border-forest-line bg-forest-paper/60 p-2.5 text-[13px] leading-relaxed text-forest-ink placeholder:text-forest-muted/65 focus:border-forest-leaf focus:bg-white"
           />
         </div>
 
-        {/* Đường link đính kèm */}
+        {/* Hình ảnh tự động nạp từ tin nhắn */}
         <div>
-          <div className="mb-1 text-[12px] font-semibold text-forest-muted">
-            Đường link đi kèm ({links.length}/{MAX_LINKS})
+          <div className="mb-1.5 flex items-center justify-between text-[12px] font-semibold text-forest-muted">
+            <span>
+              Hình ảnh đi kèm ({images.length}/{MAX_IMAGES})
+            </span>
+            {!settings.analyzeImages && (
+              <span className="text-[11px] font-medium text-amber-700">Đang tắt gửi ảnh</span>
+            )}
           </div>
-          {links.length > 0 && (
-            <div className="mb-1.5 flex flex-wrap gap-1.5">
-              {links.map((u) => (
-                <span
-                  key={u}
-                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-forest-line bg-forest-mint/60 px-2.5 py-0.5 text-[11.5px] font-medium text-forest-deep"
-                >
-                  <span className="max-w-[230px] truncate">{u}</span>
-                  <button
-                    type="button"
-                    aria-label={`Xóa đường link ${u}`}
-                    onClick={() => removeLink(u)}
-                    className="ml-0.5 text-forest-muted hover:text-rose-600"
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          {links.length < MAX_LINKS && (
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={linkInput}
-                onChange={(e) => setLinkInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addLink();
-                  }
-                }}
-                placeholder="Thêm đường link nếu có…"
-                className="flex-1 rounded-xl border border-forest-line bg-white px-2.5 py-1.5 text-[12.5px] text-forest-ink placeholder:text-forest-muted/60 focus:border-forest-leaf"
-              />
-              <button
-                type="button"
-                onClick={addLink}
-                disabled={!linkInput.trim()}
-                className="rounded-xl border border-forest-line bg-forest-paper px-3 py-1.5 text-[12px] font-semibold text-forest-deep hover:bg-forest-mint disabled:opacity-45"
-              >
-                Thêm
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Hình ảnh đính kèm (nếu lấy được từ tin nhắn) */}
-        {images.length > 0 && (
-          <div>
-            <div className="mb-1 text-[12px] font-semibold text-forest-muted">
-              Hình ảnh đính kèm ({images.length})
-            </div>
-            <div className="flex gap-2">
+          {images.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
               {images.map((img, idx) => (
-                <div key={idx} className="relative h-12 w-12 overflow-hidden rounded-lg border border-forest-line">
+                <div
+                  key={idx}
+                  className="relative h-16 w-16 overflow-hidden rounded-xl border border-forest-line bg-forest-paper shadow-sm"
+                >
                   <img
                     src={`data:${img.mime};base64,${img.data}`}
                     alt={`Ảnh đính kèm ${idx + 1}`}
@@ -268,11 +298,42 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
                     type="button"
                     aria-label={`Bỏ ảnh ${idx + 1}`}
                     onClick={() => removeImage(idx)}
-                    className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-forest-ink/75 text-[10px] text-white"
+                    className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-forest-ink/80 text-[10px] font-bold text-white hover:bg-rose-600"
                   >
                     ✕
                   </button>
                 </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-forest-line bg-forest-paper/50 px-3 py-2.5 text-[12px] text-forest-muted">
+              Chưa có hình ảnh — ảnh trong tin nhắn mới sẽ tự động nạp vào đây.
+            </div>
+          )}
+        </div>
+
+        {/* Đường link tự động nạp nếu tin nhắn có chứa link */}
+        {links.length > 0 && (
+          <div>
+            <div className="mb-1 text-[12px] font-semibold text-forest-muted">
+              Đường link đi kèm ({links.length})
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {links.map((u) => (
+                <span
+                  key={u}
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-forest-line bg-forest-mint/60 px-2.5 py-0.5 text-[11.5px] font-medium text-forest-deep"
+                >
+                  <span className="max-w-[240px] truncate">{u}</span>
+                  <button
+                    type="button"
+                    aria-label={`Bỏ đường link ${u}`}
+                    onClick={() => removeLink(u)}
+                    className="ml-0.5 text-forest-muted hover:text-rose-600"
+                  >
+                    ✕
+                  </button>
+                </span>
               ))}
             </div>
           </div>
@@ -283,15 +344,26 @@ export function MessageCheckPage({ settings, onRequireConsent, onChecked }: Mess
         </p>
       </section>
 
-      {/* Nút gửi kiểm tra */}
-      <button
-        type="button"
-        disabled={!hasContent || sending}
-        onClick={() => void handleSend()}
-        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-forest-leaf px-4 py-2.5 text-[14px] font-semibold text-white shadow-soft-green transition-all hover:bg-forest-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
-      >
-        {sending ? 'Đang gửi kiểm tra…' : 'Gửi kiểm tra'}
-      </button>
+      {/* Nút gửi kiểm tra + nút đổ thử 1 tin mẫu trực tiếp từ DOM */}
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          disabled={!hasContent || sending}
+          onClick={() => void handleSend()}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-forest-leaf px-4 py-2.5 text-[14px] font-semibold text-white shadow-soft-green transition-all hover:bg-forest-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
+        >
+          {sending ? 'Đang gửi kiểm tra…' : 'Gửi kiểm tra'}
+        </button>
+
+        <button
+          type="button"
+          disabled={injectingDemo}
+          onClick={() => void handleInjectDemoFromDom()}
+          className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-forest-line bg-white px-4 py-2 text-[12.5px] font-semibold text-forest-deep shadow-soft transition-colors hover:bg-forest-mint/60 disabled:opacity-50"
+        >
+          {injectingDemo ? 'Đang chèn vào DOM…' : 'Đổ thử 1 tin mẫu từ DOM'}
+        </button>
+      </div>
 
       {/* Thông báo lỗi thân thiện */}
       {errorMsg && (

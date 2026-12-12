@@ -7,13 +7,22 @@ export default defineConfig({
     name: 'ScamShield - Cảnh báo lừa đảo',
     description:
       'Cảnh báo tin nhắn, hình ảnh và đường link lừa đảo trên Zalo, Messenger, Telegram, Discord.',
-    permissions: ['storage'],
+    permissions: ['storage', 'sidePanel', 'scripting'],
+    action: {
+      default_title: 'ScamShield — Mở bảng bảo vệ',
+    },
     host_permissions: [
       'https://chat.zalo.me/*',
-      'https://www.facebook.com/*',
-      'https://www.messenger.com/*',
+      'https://*.facebook.com/*',
+      'https://messenger.com/*',
+      'https://*.messenger.com/*',
       'https://web.telegram.org/*',
       'https://discord.com/*',
+      'https://*.fbcdn.net/*',
+      'https://*.fbsbx.com/*',
+      'https://cdn.discordapp.com/*',
+      'https://media.discordapp.net/*',
+      'https://*.zdn.vn/*',
       'http://localhost:8000/*',
       'https://*.hf.space/*', // VERIFY: đổi thành domain server thật khi deploy
     ],
