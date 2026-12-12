@@ -1,0 +1,3 @@
+id,text,label,category,source,platform,has_link,is_hard_negative,annotator,source_url,needs_review,group_id
+,"(VÍ DỤ - xoá dòng này) Shop cần người chốt đơn tại nhà, ngày 500k, đóng trước 150k phí hồ sơ rồi nhận việc luôn",1,fake_job,team_written,zalo,,0,A,,0,
+,"(VÍ DỤ - xoá dòng này) t vừa ck 150k tiền lẩu hôm qua r nha, check đi",0,none,team_written,messenger,,1,B,,0,
