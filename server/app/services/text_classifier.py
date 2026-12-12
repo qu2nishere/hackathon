@@ -91,6 +91,22 @@ class BaselineBackend:
         return TextResult(scam, "other_scam" if scam >= 0.5 else "none", 0.0)
 
 
+class EnsembleBackend:
+    """Soft voting: w_onnx * p_onnx + (1 - w_onnx) * p_baseline."""
+
+    def __init__(self, onnx: Backend, baseline: Backend, w_onnx: float):
+        self.onnx, self.baseline, self.w_onnx = onnx, baseline, w_onnx
+
+    def predict(self, cleaned: str) -> TextResult:
+        a, b = self.onnx.predict(cleaned), self.baseline.predict(cleaned)
+        scam = self.w_onnx * a.scam_probability + (1 - self.w_onnx) * b.scam_probability
+        if scam < 0.5:
+            return TextResult(scam, "none", 1 - scam)
+        if a.category != "none":
+            return TextResult(scam, a.category, a.category_confidence)
+        return TextResult(scam, "other_scam", 0.0)  # only the average says scam: let fusion use the rules
+
+
 # ---------------------------------------------------------------- Hugging Face Hub
 
 def download_model(repo: str, model_dir: str | Path, revision: str = "", token: str = "",
@@ -249,6 +265,8 @@ class TextClassifier:
                             type(e).__name__, model_dir)
 
         manifest = read_manifest(model_dir)
+        if settings.model_backend == "ensemble":
+            return cls._load_ensemble(settings, model_dir, manifest)
         loaders = {"onnx": cls._load_onnx, "baseline": cls._load_baseline}
         order = ["baseline", "onnx"] if settings.model_backend == "baseline" else ["onnx", "baseline"]
         for i, name in enumerate(order):
@@ -257,6 +275,21 @@ class TextClassifier:
                 if i and settings.model_backend != "auto":
                     log.warning("model_backend=%s unavailable, fell back to %s", settings.model_backend, name)
                 return clf
+        log.warning("no text model available")
+        return cls(None, "none", False)
+
+    @classmethod
+    def _load_ensemble(cls, settings: Settings, model_dir: Path, manifest: Manifest) -> "TextClassifier":
+        onnx = cls._load_onnx(settings, model_dir, manifest)
+        baseline = cls._load_baseline(settings, model_dir, manifest)
+        if onnx and baseline and onnx.backend and baseline.backend:
+            version = f"ensemble({onnx.version}+{baseline.version})"
+            log.info("loaded ensemble version=%s w_onnx=%.2f", version, settings.ensemble_onnx_weight)
+            backend = EnsembleBackend(onnx.backend, baseline.backend, settings.ensemble_onnx_weight)
+            return cls(backend, version, onnx.segment)
+        if single := onnx or baseline:
+            log.warning("model_backend=ensemble incomplete, fell back to %s", single.version)
+            return single
         log.warning("no text model available")
         return cls(None, "none", False)
 

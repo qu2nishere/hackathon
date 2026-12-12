@@ -132,6 +132,46 @@ def test_model_backend_baseline_is_preferred(model_dir, monkeypatch):
     assert tc.TextClassifier.load(_settings(model_dir, model_backend="auto")).version.endswith("-int8")
 
 
+class FixedBackend:
+    def __init__(self, scam: float, category: str, confidence: float):
+        self.result = tc.TextResult(scam, category, confidence)
+
+    def predict(self, cleaned: str) -> tc.TextResult:
+        return self.result
+
+
+def test_ensemble_combines_both_models(model_dir, monkeypatch):
+    monkeypatch.setattr(tc, "OnnxBackend", FakeOnnx)
+    _write_onnx_files(model_dir, "model.onnx")
+    _write_baseline(model_dir)
+    clf = tc.TextClassifier.load(_settings(model_dir, model_backend="ensemble", ensemble_onnx_weight=0.75))
+    assert clf.version == "ensemble(visobert-scam-v1.0-int8+tfidf-baseline-v1)"
+    text = "chiều nay đi ăn không"
+    baseline = tc.TextClassifier.load(_settings(model_dir, model_backend="baseline"))
+    p_base = baseline.predict(text).scam_probability
+    assert clf.predict(text).scam_probability == pytest.approx(0.75 * 0.9 + 0.25 * p_base)
+
+
+@pytest.mark.parametrize(("onnx", "baseline", "category"), [
+    (("fake_job", 0.8, 0.9), 0.9, "fake_job"),
+    (("none", 0.4, 0.6), 0.9, "other_scam"),  # the average says scam, ONNX alone does not
+    (("fake_job", 0.6, 0.9), 0.1, "none"),
+])
+def test_ensemble_category_follows_the_average(onnx, baseline, category):
+    name, scam, conf = onnx
+    backend = tc.EnsembleBackend(FixedBackend(scam, name, conf), FixedBackend(baseline, "none", 0.0), 0.5)
+    assert backend.predict("x").category == category
+
+
+def test_ensemble_with_one_model_uses_that_model(model_dir, monkeypatch):
+    monkeypatch.setattr(tc, "OnnxBackend", BrokenOnnx)
+    assert not tc.TextClassifier.load(_settings(model_dir, model_backend="ensemble")).ready
+    _write_onnx_files(model_dir, "model.onnx")
+    _write_baseline(model_dir)
+    clf = tc.TextClassifier.load(_settings(model_dir, model_backend="ensemble"))
+    assert clf.version == "tfidf-baseline-v1"
+
+
 def test_unreadable_baseline_does_not_crash_startup(model_dir):
     (model_dir / "baseline.joblib").write_bytes(b"not a pickle")
     assert not tc.TextClassifier.load(_settings(model_dir)).ready

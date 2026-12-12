@@ -5,7 +5,8 @@ pydantic>=2.7
 pydantic-settings>=2.3
 numpy>=1.26
 onnxruntime>=1.18
-transformers>=4.41        # chỉ dùng tokenizer, KHÔNG cần torch ở server
+transformers==4.57.3      # 5.x tách từ tiếng Việt của viSoBERT sai; chỉ dùng tokenizer, KHÔNG cần torch ở server
+sentencepiece>=0.2.0
 huggingface_hub>=0.23
 scikit-learn==1.8.*       # PHẢI trùng phiên bản lúc train baseline (joblib, manifest.json)
 joblib>=1.4

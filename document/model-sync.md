@@ -51,7 +51,8 @@ Mục `CẢNH BÁO` (nếu có) phải được xử lý hoặc báo nhóm model
 | `HF_AUTO_UPDATE_MINUTES` | `0` (`.env.example`: `10`) | >0: server kiểm tra HF mỗi N phút; có commit mới thì tải (ghim đúng commit đó), nạp và **đổi model ngay, không cần khởi động lại**. Bản mới nạp lỗi thì giữ model cũ. Lần kiểm tra đầu chạy ngay sau khi khởi động |
 | `HF_DOWNLOAD_ON_START` | `false` | `true` = tải/cập nhật mỗi lần khởi động (dùng khi đĩa máy chủ không giữ file giữa các lần chạy) |
 | `MODEL_DIR` / `BASELINE_PATH` | `./models`, `./models/baseline.joblib` | Nơi chứa model |
-| `MODEL_BACKEND` | `auto` | `auto`/`onnx`: ONNX trước, lỗi thì baseline. `baseline`: baseline trước, lỗi thì ONNX |
+| `MODEL_BACKEND` | `auto` | `auto`/`onnx`: ONNX trước, lỗi thì baseline. `baseline`: baseline trước, lỗi thì ONNX. `ensemble`: trung bình có trọng số của cả hai, thiếu một bên thì dùng bên còn lại |
+| `ENSEMBLE_ONNX_WEIGHT` | `0.5` | Trọng số của ONNX khi `MODEL_BACKEND=ensemble` (0–1) |
 | `ONNX_PRECISION` | `int8` | `int8` nạp `model.onnx`; `fp32` nạp `model_fp32.onnx` (tải bằng `pull_model.py --fp32`, ~390 MB) |
 
 ### 2.3. Xem nhóm model đã đẩy gì lên
