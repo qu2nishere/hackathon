@@ -44,23 +44,40 @@ class ModelRegistry:
 
     def list_available(self) -> list[dict[str, str]]:
         models: list[dict[str, str]] = []
-        for name in ["baseline_v1", "baseline_draft"]:
-            p = OUTPUTS_DIR / name / "baseline.joblib"
-            if p.exists():
-                models.append({"id": name, "label": f"{name} (TF-IDF + LogReg)", "type": "joblib", "path": str(p)})
+        # Auto-discover all baseline.joblib models (newest version first)
+        for p in sorted(OUTPUTS_DIR.glob("*/baseline.joblib"), reverse=True):
+            name = p.parent.name
+            models.append({"id": name, "label": f"{name} (TF-IDF + LogReg)", "type": "joblib", "path": str(p)})
 
-        # Check ONNX exports if present
-        for onnx_dir in sorted(OUTPUTS_DIR.glob("*onnx*")):
-            onnx_file = onnx_dir / "model.int8.onnx"
-            if not onnx_file.exists():
-                onnx_file = onnx_dir / "model.onnx"
-            if onnx_file.exists():
+        # Check ONNX exports (expose both FP32 and INT8 if present)
+        for onnx_dir in sorted(OUTPUTS_DIR.glob("*onnx*"), reverse=True):
+            fp32_file = onnx_dir / "model_fp32.onnx"
+            if fp32_file.exists():
                 models.append(
-                    {"id": onnx_dir.name, "label": f"{onnx_dir.name} (ONNX CPU)", "type": "onnx", "path": str(onnx_dir)}
+                    {
+                        "id": f"{onnx_dir.name}_fp32",
+                        "label": f"{onnx_dir.name} (ONNX FP32 CPU)",
+                        "type": "onnx",
+                        "path": str(onnx_dir),
+                        "onnx_file": str(fp32_file),
+                    }
+                )
+            int8_file = onnx_dir / "model.int8.onnx"
+            if not int8_file.exists():
+                int8_file = onnx_dir / "model.onnx"
+            if int8_file.exists():
+                models.append(
+                    {
+                        "id": onnx_dir.name,
+                        "label": f"{onnx_dir.name} (ONNX INT8 CPU)",
+                        "type": "onnx",
+                        "path": str(onnx_dir),
+                        "onnx_file": str(int8_file),
+                    }
                 )
 
         # Check PyTorch best_model if finished
-        for best_dir in sorted(OUTPUTS_DIR.glob("*/best_model")):
+        for best_dir in sorted(OUTPUTS_DIR.glob("*/best_model"), reverse=True):
             if (best_dir / "config.json").exists():
                 model_id = f"{best_dir.parent.name}_pt"
                 models.append(
@@ -83,9 +100,7 @@ class ModelRegistry:
                 from transformers import AutoTokenizer
 
                 mdir = Path(info["path"])
-                onnx_file = mdir / "model.int8.onnx"
-                if not onnx_file.exists():
-                    onnx_file = mdir / "model.onnx"
+                onnx_file = Path(info["onnx_file"]) if "onnx_file" in info else (mdir / "model.onnx")
                 tok = AutoTokenizer.from_pretrained(mdir)
                 sess = ort.InferenceSession(str(onnx_file), providers=["CPUExecutionProvider"])
                 in_names = {i.name for i in sess.get_inputs()}
