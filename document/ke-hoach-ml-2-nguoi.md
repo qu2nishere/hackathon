@@ -1,128 +1,111 @@
-# Kế hoạch dữ liệu và huấn luyện mô hình (2 người)
+# Kế hoạch dữ liệu và huấn luyện mô hình: 2 người, 22 giờ
 
-Kế hoạch này triển khai các việc ML-01 đến ML-08 trong [document.md](document.md). Số mục trong ngoặc, ví dụ (9.5), trỏ về tài liệu đó. Chỗ nào là đề xuất thêm, chưa có trong tài liệu gốc, được ghi **[Đề xuất]**.
+Kế hoạch này triển khai phần ML của [document.md](document.md). Số mục trong ngoặc, ví dụ (9.5), trỏ về tài liệu đó. **T+0** là lúc còn 22 giờ; T+22 là hết giờ.
 
-**Giả định:** 7 ngày, mỗi người khoảng 8 giờ/ngày. Tài liệu gốc không ghi thời lượng cuộc thi; nếu ngắn hơn, xem mục 6. Các số giờ và tốc độ là ước lượng, sẽ chỉnh lại sau buổi thu thập thử ở Ngày 1.
+Số mẫu, giờ và tốc độ là ước lượng, sẽ chỉnh ở điểm kiểm tra T+2.
 
-## 1. Đích đến
+## 1. Mục tiêu
 
-| Ưu tiên | Sản phẩm bàn giao | Tiêu chí đạt |
-|---|---|---|
-| P0 | Bộ dữ liệu đã gán nhãn | Ít nhất 1.500 scam thật và 1.500 normal, đã ẩn danh |
-| P0 | `baseline.joblib` | Có báo cáo F1, server nạp được |
-| P1 | Model ONNX INT8 trên Hugging Face Hub | F1, Precision, Recall ≥ 0.85 trên test; file ≤ 200 MB |
-| P1 | `MODEL_CARD.md`, `metrics.json`, ngưỡng fusion | Đủ nội dung mục 9.10 |
+| Ưu tiên | Sản phẩm | Hạn | Tiêu chí đạt |
+|---|---|---|---|
+| P0 | Baseline thử | T+3 | Server nạp được `baseline.joblib`, chưa cần chính xác |
+| P0 | Dữ liệu thật | T+7 | 400 scam + 500 normal (tối thiểu 250 + 350), đã ẩn danh |
+| P0 | Baseline chính thức | T+8 | Có F1, Precision, Recall trên val |
+| P1 | viSoBERT, ONNX INT8 | T+13 | Tốt hơn baseline trên val, chạy được trên server |
+| P0 | Khoá model, chạy test | T+18 | Có `metrics.json` và `MODEL_CARD.md` bản ngắn |
 
-Thứ tự này cố định: có baseline chạy được trước, rồi mới fine-tune. Nếu fine-tune hỏng, nhóm vẫn có sản phẩm để demo.
+**Khác với tài liệu gốc:** mốc 3.000 mẫu (M2) không khả thi trong 22 giờ. Mục tiêu mới là khoảng 900 tin thật cộng tối đa 400 tin synthetic. F1 ≥ 0.85 vẫn là đích, nhưng không chắc đạt; nhóm báo cáo đúng số đo được.
+
+**Không làm:** PhoBERT, đầu phân loại `category`, vòng học lại từ feedback. Loại lừa đảo hiển thị cho người dùng lấy từ luật phía server (Q5).
 
 ## 2. Phân vai
 
-| | Người A: Dữ liệu | Người B: Mô hình |
+- **Người A, dữ liệu:** scam, synthetic, ẩn danh, phân tích lỗi, model card.
+- **Người B, mô hình:** tiền xử lý, normal, chia tập, train, xuất ONNX, làm việc với người phụ trách server.
+
+## 3. Lịch theo giờ
+
+| Giờ | Người A | Người B |
 |---|---|---|
-| Chịu trách nhiệm chính | ML-01, ML-02, ML-05 | ML-03, ML-04, ML-06, ML-07 |
-| Làm chung | Thu thập, gán nhãn 200 mẫu chung, phân tích lỗi, ML-08 | Như bên trái |
-| Quyết định cuối về | Nhãn và chất lượng dữ liệu | Cách chia tập, model, ngưỡng |
-| Đầu mối với | Người làm extension (tin mẫu để demo) | Người làm server (`preprocess.py`, file model, fusion) |
+| 0:00–0:30 | Cả hai: chốt quy tắc gán nhãn 1 trang, cột CSV, mục 7 | Kiểm tra Kaggle bật được GPU và Internet |
+| 0:30–2:00 | Thu thập scam | `preprocess.py`, `clean.py`, script train baseline |
+| **2:00** | **Điểm kiểm tra tốc độ** | **Điểm kiểm tra tốc độ** |
+| 2:00–3:00 | Thu thập scam | Giao baseline thử cho server |
+| 3:00–6:00 | Thu thập scam | Thu thập normal và hard negative |
+| 6:00–7:00 | Cả hai: gán nhãn độc lập 100 mẫu chung, xử lý bất đồng | Lọc trùng, gán `group_id` |
+| 7:00–8:00 | Kiểm tra ẩn danh toàn bộ | Chia tập, **khoá test**, train và giao baseline |
+| 8:00–10:00 | Sinh và duyệt synthetic từ tập train | Chỉnh fusion trên val cùng người làm server; chuẩn bị notebook |
+| 10:00–13:00 | **Ngủ (10:00–14:00)** | Fine-tune viSoBERT, so với baseline, xuất ONNX |
+| **13:00** | | **Quyết định: dùng viSoBERT hay baseline** |
+| 13:00–17:00 | Từ 14:00: phân tích lỗi trên val, thêm tối đa 100 mẫu train, viết model card | **Ngủ (13:00–17:00)** |
+| 17:00–18:00 | Rà lại Phụ lục A trên server | Train lại tối đa 1 lần; **khoá model**, chạy test |
+| 18:00–20:00 | Cả hai: kiểm thử cùng extension, số liệu cho slide | Hỗ trợ sửa lỗi tích hợp |
+| 20:00–22:00 | Cả hai: tập demo 3 lần, quay video dự phòng | Không thay model, không thêm tính năng |
 
-Dữ liệu là phần nặng nhất, nên B cũng thu thập trong 4 ngày đầu. Mỗi người review PR của người kia (15.1).
+**T+2, kiểm tra tốc độ:** A cần có khoảng 100 scam. Nếu dưới 60, chuyển ngay sang mức tối thiểu 250 scam và 350 normal.
 
-## 3. Lịch 7 ngày
+**T+13, chọn model:** chỉ dùng viSoBERT khi đủ cả ba điều kiện: F1 trên val cao hơn baseline, không báo nhầm nhiều hơn ở nhóm hard negative, và xác suất ONNX lệch PyTorch dưới 0.02 (9.9). Thiếu một điều kiện thì dùng baseline. Sau T+18 không đổi nữa.
 
-| Ngày | Người A | Người B | Cuối ngày phải có |
-|---|---|---|---|
-| 1 | Viết `LABELING_GUIDE.md`, template CSV; thu thập scam | Viết `clean.py`, kiểm tra schema tự động; tìm dataset công khai và kiểm tra license | 200 mẫu chung được hai người gán nhãn **độc lập**, đã tính kappa; baseline thử chạy thông |
-| 2 | Thu thập scam theo chỉ tiêu mục 4 | Thu thập normal và hard negative | Khoảng 1.000 mẫu; sửa hướng dẫn nếu kappa < 0.8 |
-| 3 | Tiếp tục scam, ưu tiên loại còn thiếu | Nửa ngày thu thập; nửa ngày làm `split.py`, EDA | Khoảng 2.000 mẫu |
-| 4 | Hoàn tất dữ liệu, kiểm tra ẩn danh | Nửa ngày thu thập; chốt chia tập, train baseline | **Mốc P0:** ≥ 3.000 mẫu, khoá tập test, giao `baseline.joblib` |
-| 5 | Sinh và duyệt synthetic từ tập train | Fine-tune viSoBERT, sau đó PhoBERT | Bảng so sánh với baseline trên val |
-| 6 | Phân tích lỗi trên val, bổ sung dữ liệu train đúng điểm yếu | Train lại 1 lần, xuất ONNX INT8, đẩy lên Hub | **Mốc P1:** model chạy được trên server |
-| 7 | Viết `MODEL_CARD.md`, số liệu cho slide | Chốt ngưỡng trên val, chạy test cuối | Dừng thay đổi model; chạy thử toàn bộ Phụ lục A |
+## 4. Chỉ tiêu thu thập
 
-Mỗi ngày họp 15 phút: số mẫu theo loại, việc bị kẹt, việc cần cắt.
-
-**Điểm kiểm tra tốc độ, Ngày 1:** hai người cùng thu thập 2 giờ rồi đo số mẫu đạt chuẩn mỗi giờ. Cần khoảng 60 mẫu/người/giờ để kịp Ngày 4. Nếu thấp hơn nhiều, dùng ngay phương án ở mục 6, không đợi đến Ngày 4.
-
-## 4. Chỉ tiêu thu thập **[Đề xuất]**
-
-Các con số ưu tiên những loại có trong kịch bản demo, không phản ánh tỉ lệ lừa đảo ngoài thực tế.
+Ưu tiên các loại có trong kịch bản demo, không phản ánh tỉ lệ thực tế.
 
 | Scam | Số mẫu | | Normal | Số mẫu |
 |---|---:|---|---|---:|
-| `impersonation_bank` | 200 | | Hội thoại đời thường | 700 |
-| `impersonation_authority` | 200 | | Nhóm học tập, công việc | 400 |
-| `fake_job` | 200 | | Mượn, trả, chuyển tiền giữa người quen (*) | 350 |
-| `impersonation_delivery` | 150 | | Thông báo thật của ngân hàng (*) | 300 |
-| `investment` | 130 | | Quảng cáo hợp pháp (*) | 250 |
-| `phishing_account` | 130 | | Giao hàng, OTP thật từ dịch vụ (*) | 250 |
-| `borrow_money` | 120 | | | |
-| `prize_scam` | 110 | | | |
-| `loan_scam` | 110 | | | |
-| `shopping` | 60 | | | |
-| `romance` | 50 | | | |
-| `other_scam` | 40 | | | |
-| **Tổng** | **1.500** | | **Tổng** | **2.250** |
+| `fake_job` | 70 | | Hội thoại đời thường | 150 |
+| `impersonation_bank` | 65 | | Nhóm học tập, công việc | 80 |
+| `impersonation_authority` | 60 | | Mượn, trả, chuyển tiền giữa người quen (*) | 80 |
+| `phishing_account` | 45 | | Thông báo thật của ngân hàng (*) | 70 |
+| `impersonation_delivery` | 40 | | Giao hàng, OTP thật từ dịch vụ (*) | 70 |
+| `borrow_money` | 40 | | Quảng cáo hợp pháp (*) | 50 |
+| `prize_scam` | 35 | | | |
+| `investment` | 25 | | | |
+| `loan_scam` | 20 | | | |
+| **Tổng** | **400** | | **Tổng** | **500** |
 
-(*) Hard negative, gắn `is_hard_negative=1`. Đây là nhóm giúp giảm báo nhầm.
+(*) Hard negative, gắn `is_hard_negative=1`. Không cắt nhóm này vì nó giúp giảm báo nhầm.
 
-Mức 2.250 normal đạt tỉ lệ 1:1.5 (9.2). Nếu thiếu thời gian, dừng ở 1.500 normal nhưng giữ đủ các nhóm hard negative.
+- Tìm dataset công khai tối đa 30 phút, có kiểm tra license. Không thấy thì bỏ qua.
+- Ghi `source` và `category` ngay lúc nhập.
+- Chỉ lấy tin từ chat cá nhân khi người trong cuộc đồng ý. Thay tên, số điện thoại, số tài khoản trước khi commit; không đưa bản thô lên GitHub.
+- Không đưa tin Phụ lục A vào dữ liệu train.
 
-**Quy tắc khi thu thập**
-- Ghi `source` ngay lúc nhập. Không gom rồi điền sau.
-- Chỉ lấy tin từ chat cá nhân khi những người trong cuộc đồng ý.
-- Thay tên, số điện thoại, số tài khoản bằng giá trị giả trước khi commit. Bản thô để ở nơi lưu trữ riêng tư, không đưa lên GitHub.
-- Không đưa tin trong Phụ lục A hoặc bộ golden test của server vào train.
+## 5. Chia tập và quy tắc tin cậy
 
-## 5. Nguyên tắc để kết quả đáng tin
+| Tập | Scam thật | Normal thật | Synthetic |
+|---|---:|---:|---:|
+| Train | 250 | 350 | Tối đa 400 (40% tập train) |
+| Val | 60 | 90 | 0 |
+| Test | 90 | 110 | 0 |
 
-1. **Chống rò rỉ dữ liệu.** Thêm cột `group_id` **[Đề xuất]**: các tin cùng một mẫu gốc, kể cả tin thật gần giống nhau, có chung `group_id` và nằm trong cùng một tập. Schema 9.3 chưa có cột này.
-2. **Thứ tự bắt buộc:** lọc trùng → gán `group_id` → chia tập → mới sinh synthetic, và chỉ từ mẫu thuộc train. Synthetic ≤ 40% tập train.
-3. **Test chỉ gồm tin thật,** không có `synthetic` hay `team_written`. Khoá từ Ngày 4, chỉ chạy cho baseline cuối và model cuối. Mọi lựa chọn model và ngưỡng đều dựa trên val.
-4. **Tránh model học nguồn thay vì nội dung.** Nếu mọi scam lấy từ báo và mọi normal lấy từ chat, model có thể chỉ phân biệt văn phong. Cần có normal chứa link, thương hiệu, số tiền; báo cáo thêm F1 theo `source`.
-5. **So sánh công bằng.** Các model dùng cùng tập chia, `random_state=42`. Chỉ thay baseline nếu model mới tốt hơn trên val, kể cả ở nhóm hard negative và tin không dấu.
-6. **Báo cáo độ bất định.** Với khoảng 225 scam trong test, Recall 0.85 có sai số khoảng ±5 điểm phần trăm (khoảng tin cậy 95%). Ghi khoảng tin cậy bootstrap cạnh F1.
+1. Làm đúng thứ tự: lọc trùng → gán `group_id` → chia tập → sinh synthetic chỉ từ mẫu train.
+2. Các tin gần giống nhau có chung `group_id` và nằm cùng một tập. Cột này là đề xuất thêm so với schema 9.3.
+3. Chọn model và ngưỡng trên val. Test chỉ chạy một lần ở T+18, cho baseline và model được chọn.
+4. Scam và normal đều cần có link, thương hiệu, số tiền. Nếu không, model chỉ học cách phân biệt nguồn tin.
+5. Ghi rõ trên slide: test có khoảng 200 tin. Nếu Recall là 0.85 thì sai số khoảng ±7 điểm phần trăm (khoảng tin cậy 95%).
 
-**Để dùng tiếp sau cuộc thi**
-- Server và training dùng chung một `preprocess.py`, kèm `preprocess_version.txt`.
-- Mỗi lần train lưu phiên bản dữ liệu, commit, cấu hình và `metrics.json`.
-- Phiên bản sau lấy dữ liệu từ `feedback/*.jsonl` mà người dùng đồng ý gửi, gán nhãn lại rồi mới train (9.11).
+**Để dùng tiếp sau cuộc thi:** server và training dùng chung `preprocess.py`; mỗi lần train lưu commit, cấu hình và `metrics.json`; model card nêu rõ hạn chế của dữ liệu nhỏ.
 
-## 6. Khi thiếu thời gian
+## 6. Nếu bị trễ, cắt theo thứ tự
 
-Cắt theo thứ tự từ trên xuống:
+1. Lần train lại ở T+17.
+2. Synthetic: giảm còn 150 hoặc bỏ.
+3. viSoBERT: bỏ hẳn nếu T+11 chưa train xong lần đầu. Demo bằng baseline và luật.
 
-1. Bỏ PhoBERT, chỉ fine-tune viSoBERT (mặc định của Q2).
-2. Bỏ đầu phân loại `category`, lấy loại lừa đảo từ luật (Q5).
-3. Giảm synthetic.
-4. Bỏ fine-tune, dùng baseline.
+**Không cắt:** tập test sạch, hard negative, ẩn danh, baseline, giờ ngủ, 2 giờ cuối để tập demo.
 
-**Không cắt:** tập test sạch, hard negative, ẩn danh, baseline.
+## 7. Cần chốt trong 30 phút đầu
 
-**Nếu cuộc thi chỉ 48 giờ [Đề xuất]:** 24 giờ đầu lấy khoảng 1.000–1.500 mẫu thật và giao baseline; 12 giờ tiếp theo fine-tune viSoBERT một đầu; 12 giờ cuối xuất model, tích hợp, demo. Mức này **không đạt** mốc 3.000 mẫu của M2, cần cả nhóm đồng ý và ghi vào nhật ký thay đổi.
+1. **Sửa công thức fusion (8.7).** Với tin chỉ có chữ, dù model chắc chắn 100%, badge đỏ vẫn không hiện ở các tin demo dưới đây (ngưỡng `dangerous` là 0.75):
 
-## 7. Cần chốt với cả nhóm trong Ngày 1
+   | Tin Phụ lục A | Điểm luật | Điểm cao nhất | Mong đợi |
+   |---|---:|---:|---|
+   | #1 Tuyển CTV, nạp 200k | 0.25 | 0.69 | dangerous |
+   | #4 Giả công an | 0 | 0.65 | dangerous |
+   | #5 Xin mã OTP | 0.35 | 0.71 | dangerous |
 
-1. **Công thức fusion (8.7) chưa cho ra badge đỏ ở cảnh demo Discord.** Với tin chỉ có chữ, dù model chắc chắn 100%, điểm tối đa từ model là 0.65, dưới ngưỡng `dangerous` 0.75. Theo các luật ví dụ ở mục 8.5:
+   Đề xuất tạm: tăng trọng số `p_text` từ 0.65 lên 0.85, rồi kiểm tra báo nhầm trên val ở T+8.
 
-   | Tin Phụ lục A | Điểm luật | Điểm cuối cao nhất | Kết quả | Mong đợi |
-   |---|---:|---:|---|---|
-   | #1 Tuyển CTV, nạp 200k | 0.25 | 0.69 | suspicious | dangerous |
-   | #4 Giả công an | 0 | 0.65 | suspicious | dangerous |
-   | #5 Xin mã OTP | 0.35 | 0.71 | suspicious | dangerous |
-
-   Đề xuất: B và người làm server chỉnh trọng số trên val ngay khi có baseline. Ví dụ, tăng trọng số `p_text` từ 0.65 lên 0.85 thì cả ba tin có thể vượt 0.75 nếu model đủ chắc chắn; cần kiểm tra lại tỉ lệ báo nhầm.
-
-2. **Cách xuất ONNX.** Lệnh `optimum-cli` ở mục 9.9 dành cho model phân loại chuẩn một đầu. Nếu làm model hai đầu (9.7), B cần viết phần xuất riêng bằng `torch.onnx.export`. Nên xong bản một đầu trước.
-
-3. **Thứ tự thay token trong `preprocess.py`.** Số điện thoại 10 số cũng khớp mẫu số tài khoản 8–16 số (8.3). Phải thay `<PHONE>` trước `<ACCOUNT>`, và có test cho việc này.
-
-4. **Thêm cột `group_id`** vào schema 9.3.
-
-5. **Thời lượng cuộc thi** và tên người nhận vai A, B.
-
-## 8. Việc làm ngay
-
-- [ ] A: tạo `training/data/LABELING_GUIDE.md` và template CSV
-- [ ] B: tạo `clean.py`, chốt giao diện `preprocess.py` với người làm server
-- [ ] Cả hai: thu thập thử 2 giờ, đo tốc độ
-- [ ] Cả hai: gán nhãn độc lập 200 mẫu, tính kappa
-- [ ] Cả hai: chốt 5 điểm ở mục 7 với nhóm, ghi vào mục 18 của `document.md`
+2. **Thứ tự thay token:** thay `<PHONE>` trước `<ACCOUNT>`, vì số điện thoại 10 số cũng khớp mẫu tài khoản 8–16 số (8.3).
+3. **Giao diện với server:** tên file model, hàm tiền xử lý, đầu ra `scam_probability`.
+4. **Ghi vào mục 18 của `document.md`:** hạ mốc dữ liệu M2, thêm `group_id`, trọng số fusion mới.
