@@ -489,7 +489,7 @@ Thêm 4 biến mới vào `config.py` (`ocr_min_confidence: float = 0.5`, `ocr_t
 
 Ảnh 1080×1500 với `canvas_size` mặc định của EasyOCR (2560) mất khoảng 6–6,7 giây.
 
-**Số đo cả luồng** (12/12/2026; 33 ảnh chụp tin lừa đảo thật, 2.015 từ gõ tay để đối chiếu; CPU 16 luồng trên laptop, không GPU)
+**Số đo cả luồng** (12/12/2026; 33 ảnh tin lừa đảo lấy từ báo, gồm 2 ảnh minh hoạ; 2.015 từ gõ tay để đối chiếu; CPU 16 luồng trên laptop, không GPU)
 
 | Cách chạy | Đúng từ | Đúng từ có dấu | p50 | p95 |
 |---|---|---|---|---|
