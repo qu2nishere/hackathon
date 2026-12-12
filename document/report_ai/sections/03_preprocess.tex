@@ -1,0 +1,89 @@
+\chapter{Tiền xử lý Văn bản Chống Lách (\texttt{PREPROCESS\_VERSION} 1 $\to$ 2)}
+
+Trong hệ thống học máy triển khai thực tế, một trong những nguyên nhân phổ biến nhất gây suy giảm hiệu năng khi đưa lên máy chủ là \emph{lệch tiền xử lý} (training--serving skew): văn bản lúc huấn luyện đi qua một chuỗi quy tắc chuẩn hóa khác với văn bản lúc suy luận. Chương này trình bày kiến trúc nguồn chân lý duy nhất và quá trình nâng cấp bộ tiền xử lý tiếng Việt từ phiên bản $1$ lên phiên bản $2$ nhằm chống các thủ thuật lách lọc Unicode.
+
+\section{Nguyên tắc nguồn chân lý duy nhất (Single Source of Truth)}
+
+Theo quy tắc dự án (\texttt{AGENTS.md}), tệp \texttt{server/app/services/preprocess.py} là \textbf{bản cài đặt duy nhất} của hàm tiền xử lý. Toàn bộ các script huấn luyện trong \texttt{training/scripts/} nhập trực tiếp hàm \texttt{clean\_text}, \texttt{remove\_diacritics} và hằng số \texttt{PREPROCESS\_VERSION} từ máy chủ thông qua cầu nối đường dẫn \texttt{training/scripts/\_paths.py}, tuyệt đối không sao chép thủ công logic sang bản riêng.
+
+Bất kỳ thay đổi nào làm biến đổi chuỗi đầu ra của \texttt{clean\_text} đều bắt buộc tăng giá trị \texttt{PREPROCESS\_VERSION} (ví dụ từ \texttt{"1"} lên \texttt{"2"}), ghi giá trị này vào tệp siêu dữ liệu \texttt{preprocess\_version.txt} và \texttt{manifest.json} đính kèm mô hình. Khi khởi động, máy chủ đối chiếu hai phiên bản; nếu phát hiện lệch sẽ lập tức phát cảnh báo \texttt{model\_mismatch preprocess\_version} trong nhật ký để tránh chạy suy luận sai phân bố.
+
+\section{Kiến trúc tiền xử lý 6 bước chống lách (Phiên bản 2)}
+
+So với phiên bản $1$ (chỉ dùng chuẩn hóa NFC cơ bản), phiên bản $2$ bổ sung tầng phòng thủ \texttt{normalize\_text()} ở bước đầu tiên của mọi đường xử lý văn bản tại máy chủ (bao gồm cả bộ phân loại AI lẫn $12$ luật chuyên gia):
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Chuẩn hóa tương thích Unicode NFKC:} Đưa các ký tự toàn chiều rộng (full-width như mã \texttt{U+FF2F U+FF34 U+FF30} cho ``OTP'', \texttt{U+FF11..FF13} cho ``123''), chữ in đậm/nghiêng toán học Unicode (như $\mathbf{OTP}$, $\boldsymbol{chuyen\ khoan}$) và các dạng ghép dấu rời về biểu diễn chữ cái chuẩn.
+  \item \textbf{Loại bỏ ký tự điều khiển và ký tự vô hình:} Dùng biểu thức chính quy \texttt{INVISIBLE\_RE} quét và xóa toàn bộ các mã điểm \texttt{U+00AD} (soft hyphen), \texttt{U+200B}--\texttt{U+200F} (zero-width space/non-joiner/joiner), \texttt{U+202A}--\texttt{U+202E} (đảo chiều văn bản BiDi), \texttt{U+2060}--\texttt{U+2064} và \texttt{U+FEFF} (BOM). Kỹ thuật này vô hiệu hóa chiêu chèn ký tự tàng hình giữa từ khóa nhạy cảm (ví dụ \texttt{O[ZWSP]T[ZWSP]P}).
+  \item \textbf{Gập ký tự giả mạo theo ngữ cảnh (\texttt{\_fold\_confusables}):} Kẻ lừa đảo thường thay chữ Latin bằng chữ Cyrillic hoặc Greek có hình dáng giống hệt (bảng ánh xạ \texttt{CONFUSABLES} gồm $46$ cặp ký tự như Cyrillic \texttt{а}$\to$\texttt{a}, \texttt{е}$\to$\texttt{e}, \texttt{о}$\to$\texttt{o}, \texttt{р}$\to$\texttt{p}, \texttt{с}$\to$\texttt{c}, \texttt{х}$\to$\texttt{x}, Greek \texttt{α}$\to$\texttt{a}, \texttt{ο}$\to$\texttt{o}). Để không phá vỡ văn bản tiếng Nga/Hy Lạp hợp pháp và không vô tình làm sạch tên miền giả mạo (IDN homograph), hàm áp dụng hai cơ chế tinh tế:
+  \begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+    \item Nếu một từ \emph{trộn lẫn} chữ Latin và chữ confusable (ví dụ \texttt{OТP} với chữ \texttt{Т} Cyrillic) $\Rightarrow$ luôn chuyển về Latin.
+    \item Nếu một từ gồm \emph{toàn} ký tự confusable (ví dụ \texttt{ОТР}) $\Rightarrow$ chỉ chuyển khi ngữ cảnh toàn tin nhắn có ít nhất $50\%$ chữ cái là Latin (\texttt{\_is\_latin\_context}).
+    \item Khi trích xuất liên kết (\texttt{link\_extract.py}), tham số \texttt{fold\_confusables=False} được bật để \emph{không} biến tên miền giả \texttt{vietcombаnk.com} thành tên miền thật \texttt{vietcombank.com}, giúp \texttt{url\_checker.py} bắt được cờ \texttt{PUNYCODE}/\texttt{TYPOSQUAT}.
+  \end{itemize}
+  \item \textbf{Mặt nạ hóa thực thể theo thứ tự ưu tiên nghiêm ngặt:} Văn bản sau chuyển chữ thường đi qua \texttt{mask\_entities()} để thay các thực thể biến thiên cao bằng bốn mã đặc trưng cố định:
+  \begin{equation}
+    \texttt{URL\_RE} \xrightarrow{\ \texttt{urltoken}\ } \texttt{MONEY\_RE} \xrightarrow{\ \texttt{moneytoken}\ } \texttt{PHONE\_RE} \xrightarrow{\ \texttt{phonetoken}\ } \texttt{ACCOUNT\_RE} \xrightarrow{\ \texttt{accounttoken}\ }.
+  \end{equation}
+  Thứ tự này là \emph{bắt buộc về mặt kỹ thuật}:
+  \begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+    \item \texttt{URL\_RE} phải chạy đầu tiên để dãy số $10$ chữ số nằm trong đường dẫn (như \path{https://vcb-check.top/0912345678}) được thay trọn gói thành \texttt{urltoken} thay vì bị xé nhỏ thành \texttt{phonetoken}.
+    \item \texttt{MONEY\_RE} và \texttt{PHONE\_RE} phải chạy trước \texttt{ACCOUNT\_RE}, vì một số điện thoại Việt Nam $10$ chữ số hoặc chuỗi tiền lớn khớp hoàn toàn với biểu thức số tài khoản $8$--$16$ chữ số (\texttt{(?<!\textbackslash d)\textbackslash d\{8,16\}(?!\textbackslash d)}).
+  \end{itemize}
+  \item \textbf{Mở rộng từ điển teencode và chuẩn hóa biểu cảm lặp:} Thay thế chính xác theo ranh giới từ (\texttt{(?<!\textbackslash w)...(?!\textbackslash w)}) đối với $22$ từ viết tắt phổ biến nhất trong giao tiếp tiếng Việt (Bảng~\ref{tab:teencode}), sau đó rút gọn các biểu tượng cảm xúc (emoji) lặp liên tiếp về một ký tự duy nhất và chuẩn hóa khoảng trắng.
+  \item \textbf{Tách từ tùy chọn theo kiến trúc mô hình:} Với PhoBERT cần bật \texttt{segment=True} (\texttt{pyvi}/\texttt{underthesea}), trong khi ViSoBERT giữ \texttt{segment=False} (ghi rõ trong \texttt{preprocess\_config.json}) do SentencePiece vận hành trực tiếp ở mức subword.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{Từ điển chuẩn hóa teencode cốt lõi trong \texttt{server/app/services/preprocess.py}.}
+\label{tab:teencode}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.2cm} p{2.8cm} | p{2.2cm} p{2.8cm} | p{2.0cm} L@{}}
+\toprule
+\textbf{Teencode} & \textbf{Chuẩn hóa} & \textbf{Teencode} & \textbf{Chuẩn hóa} & \textbf{Teencode} & \textbf{Chuẩn hóa} \\
+\midrule
+\texttt{ko, k, hok, kh} & \texttt{không} & \texttt{ck} & \texttt{chuyển khoản} & \texttt{cmnd} & \texttt{chứng minh nhân dân} \\
+\texttt{khong} & \texttt{không} & \texttt{stk} & \texttt{số tài khoản} & \texttt{cccd} & \texttt{căn cước công dân} \\
+\texttt{dc, đc} & \texttt{được} & \texttt{tk} & \texttt{tài khoản} & \texttt{ctv} & \texttt{cộng tác viên} \\
+\texttt{ae} & \texttt{anh em} & \texttt{sdt, sđt} & \texttt{số điện thoại} & \texttt{ntn} & \texttt{như thế nào} \\
+\texttt{mn} & \texttt{mọi người} & \texttt{bn} & \texttt{bao nhiêu} & \texttt{j, vs, nhe} & \texttt{gì, với, nhé} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Xử lý mã giữ chỗ từ tập dữ liệu SMS ngoài}
+
+Một vấn đề tinh tế phát hiện trong quá trình đồng bộ huấn luyện là tập \texttt{vietnamese\_sms\_dataset} đã ẩn danh sẵn các trường riêng tư bằng chuỗi ngoặc vuông như \texttt{[PHONE]}, \texttt{[BANK\_ACC]}, \texttt{[MONEY]}, \texttt{[NUMBER]}, \texttt{[DATE]}, \texttt{[TIME]}, \texttt{[NAME]}, \texttt{[POINT]}, \texttt{[EMAIL]}. Nếu giữ nguyên các chuỗi này khi huấn luyện trong khi tin nhắn thực tế của người dùng không bao giờ xuất hiện chuỗi \texttt{[DATE]} hay \texttt{[NUMBER]}, mô hình sẽ gặp nguy cơ học tắt (shortcut learning): nhận diện sự có mặt của thẻ ngoặc vuông làm dấu hiệu phân biệt giữa nguồn SMS và nguồn chat.
+
+Để giải quyết triệt để mà không làm ô nhiễm logic suy luận của máy chủ, lớp bao \texttt{training/scripts/preprocess.py} chỉ thực hiện ánh xạ trước khi gọi \texttt{clean\_text()} của máy chủ:
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt]
+  \item Bốn thực thể lõi được ánh xạ trực tiếp về đúng mã của máy chủ: \texttt{[URL]/[LINK]} $\to$ \texttt{urltoken}, \texttt{[PHONE]/[TEL]} $\to$ \texttt{phonetoken}, \texttt{[BANK\_ACC]/[ACCOUNT]} $\to$ \texttt{accounttoken}, \texttt{[MONEY]} $\to$ \texttt{moneytoken}.
+  \item Sáu mã giữ chỗ chỉ có trong SMS được thay bằng \emph{giá trị tự nhiên trung tính} tương đương ngữ cảnh đời thực: \texttt{[NUMBER]} $\to$ \texttt{1234}, \texttt{[TIME]} $\to$ \texttt{10:00}, \texttt{[DATE]} $\to$ \texttt{12/12}, \texttt{[NAME]} $\to$ \texttt{bạn}, \texttt{[POINT]} $\to$ \texttt{100}, \texttt{[EMAIL]} $\to$ \texttt{email}.
+\end{itemize}
+Nhờ đó, không gian từ vựng lúc huấn luyện hoàn toàn tự nhiên và nhất quán $100\%$ với đầu ra của \path{server/app/services/preprocess.py} khi vận hành trực tuyến.
+
+\section{Kiểm thử chống lách và minh họa biến đổi thực tế}
+
+Bảng~\ref{tab:evasion-examples} minh họa cách bộ tiền xử lý phiên bản $2$ xử lý đồng thời các kỹ thuật lách lọc, thực thể lồng nhau và teencode trước khi đưa vào mô hình AI.
+
+\begin{table}[htbp]
+\centering
+\caption{Minh họa kết quả biến đổi qua \texttt{clean\_text()} phiên bản 2 đối với các ca lách lọc thực tế.}
+\label{tab:evasion-examples}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.9cm} L L@{}}
+\toprule
+\textbf{Loại ca kiểm thử} & \textbf{Văn bản gốc (Raw Input)} & \textbf{Đầu ra \texttt{clean\_text()} (v2)} \\
+\midrule
+URL chứa SĐT & \texttt{Vietcombank: TK 123456789012 bị khoá, xác minh https://vcb-check.top/0912345678} & \texttt{vietcombank: tài khoản accounttoken bị khoá, xác minh urltoken} \\
+Teencode + tiền + SĐT & \texttt{Em ck giúp chị 3tr vào stk 102938475600, ko dc thì gọi 0912.345.678 nhé} & \texttt{em chuyển khoản giúp chị moneytoken vào số tài khoản accounttoken, không được thì gọi phonetoken nhé} \\
+Chèn ký tự vô hình & \texttt{Đọc giúp mã O\textbackslash u200bT\textbackslash u200bP vừa gửi} & \texttt{đọc giúp mã otp vừa gửi} \\
+Chữ Cyrillic giả Latin & \texttt{Gửi mã ОТР và mật khẩu gấp} (chữ Cyrillic \texttt{О,Т,Р}) & \texttt{gửi mã otp và mật khẩu gấp} \\
+Full-width Unicode & \texttt{Tuyển [U+FF23,FF34,FF36] nạp [U+FF12,FF10,FF10,FF4B] nhận hoa hồng} & \texttt{tuyển cộng tác viên nạp moneytoken nhận hoa hồng} \\
+Xóa dấu (\texttt{no\_accent}) & \texttt{Tối qua tao mượn 200k, ck trả rồi} & \texttt{toi qua tao muon moneytoken, chuyen khoan tra roi} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bên cạnh kiểm thử chống lách (được tự động kiểm tra qua bộ \path{server/tests/test_evasion.py}), hàm \texttt{remove\_diacritics()} (chuyển đổi NFD, lọc toàn bộ ký tự dấu kết hợp thuộc nhóm Unicode \texttt{Mn}, đổi \texttt{đ}$\to$\texttt{d}) được sử dụng trong \path{training/scripts/evaluate.py} để đo lường riêng chỉ số \textbf{$F_1$ không dấu} cho mọi mô hình. Đây là thước đo thực chiến cực kỳ quan trọng vì người dùng và kẻ lừa đảo trên di động thường xuyên gõ tin nhắn hoàn toàn không dấu.

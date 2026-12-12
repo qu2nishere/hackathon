@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("USE_TORCH", "1")
 
 import numpy as np
 import pandas as pd
@@ -23,6 +25,7 @@ from torch.utils.data import Dataset
 from transformers import (
     AutoModelForSequenceClassification,
     AutoTokenizer,
+    DataCollatorWithPadding,
     EarlyStoppingCallback,
     Trainer,
     TrainingArguments,
@@ -35,34 +38,56 @@ from preprocess import PREPROCESS_VERSION, preprocess
 
 
 class MessageDataset(Dataset):
-    def __init__(self, texts: list[str], labels: list[int], tokenizer, max_length: int) -> None:
+    def __init__(
+        self,
+        texts: list[str],
+        labels: list[int],
+        tokenizer,
+        max_length: int,
+        dynamic_padding: bool = False,
+    ) -> None:
+        self.dynamic_padding = dynamic_padding
         self.encodings = tokenizer(
             texts,
             truncation=True,
             max_length=max_length,
-            padding="max_length",
+            padding=False if dynamic_padding else "max_length",
         )
         self.labels = labels
 
     def __len__(self) -> int:
         return len(self.labels)
 
-    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
+    def __getitem__(self, idx: int) -> dict[str, object]:
+        if self.dynamic_padding:
+            item: dict[str, object] = {k: v[idx] for k, v in self.encodings.items()}
+            item["labels"] = int(self.labels[idx])
+            return item
         item = {k: torch.tensor(v[idx], dtype=torch.long) for k, v in self.encodings.items()}
         item["labels"] = torch.tensor(self.labels[idx], dtype=torch.long)
         return item
 
 
 class WeightedTrainer(Trainer):
-    def __init__(self, class_weights: torch.Tensor, *args, **kwargs) -> None:
+    def __init__(
+        self,
+        class_weights: torch.Tensor,
+        label_smoothing: float = 0.0,
+        *args,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.class_weights = class_weights
+        self.label_smoothing = float(label_smoothing)
 
     def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
         labels = inputs.pop("labels")
         outputs = model(**inputs)
         logits = outputs.logits
-        loss_fct = nn.CrossEntropyLoss(weight=self.class_weights.to(logits.device))
+        loss_fct = nn.CrossEntropyLoss(
+            weight=self.class_weights.to(logits.device),
+            label_smoothing=self.label_smoothing,
+        )
         loss = loss_fct(logits.view(-1, 2), labels.view(-1))
         return (loss, outputs) if return_outputs else loss
 
@@ -88,7 +113,7 @@ def _build_training_args(out_dir: Path, args: argparse.Namespace) -> TrainingArg
         "gradient_accumulation_steps": args.grad_accum,
         "gradient_checkpointing": bool(args.gradient_checkpointing),
         "learning_rate": args.lr,
-        "weight_decay": 0.01,
+        "weight_decay": args.weight_decay,
         "warmup_steps": 10 if args.max_steps <= 0 else 0,
         "fp16": bool(args.fp16 and torch.cuda.is_available()),
         "save_strategy": "epoch",
@@ -195,6 +220,9 @@ def main() -> int:
     parser.add_argument("--grad-accum", type=int, default=1, help="Gradient accumulation steps (e.g. 4 with batch-size 8 on 4GB GPU).")
     parser.add_argument("--gradient-checkpointing", action="store_true", help="Save VRAM on 4GB GPUs.")
     parser.add_argument("--lr", type=float, default=2e-5)
+    parser.add_argument("--weight-decay", type=float, default=0.01)
+    parser.add_argument("--label-smoothing", type=float, default=0.0, help="Label smoothing (e.g. 0.1 to prevent over-confidence).")
+    parser.add_argument("--dropout", type=float, default=None, help="Override hidden/attention dropout (e.g. 0.2).")
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--max-steps", type=int, default=-1, help="Set >0 for quick dry-run.")
     parser.add_argument("--patience", type=int, default=2)
@@ -234,15 +262,23 @@ def main() -> int:
         model = XLMRobertaForSequenceClassification(cfg)
     else:
         tokenizer = AutoTokenizer.from_pretrained(args.model_name)
+        model_kwargs: dict[str, object] = {
+            "num_labels": 2,
+            "id2label": {0: "normal", 1: "scam"},
+            "label2id": {"normal": 0, "scam": 1},
+        }
+        if args.dropout is not None:
+            model_kwargs["hidden_dropout_prob"] = args.dropout
+            model_kwargs["attention_probs_dropout_prob"] = args.dropout
+            model_kwargs["classifier_dropout"] = args.dropout
         model = AutoModelForSequenceClassification.from_pretrained(
             args.model_name,
-            num_labels=2,
-            id2label={0: "normal", 1: "scam"},
-            label2id={"normal": 0, "scam": 1},
+            **model_kwargs,
         )
 
-    train_ds = MessageDataset(X_train, y_train, tokenizer, args.max_length)
-    val_ds = MessageDataset(X_val, y_val, tokenizer, args.max_length)
+    use_dynamic_pad = not args.tiny_offline_test
+    train_ds = MessageDataset(X_train, y_train, tokenizer, args.max_length, dynamic_padding=use_dynamic_pad)
+    val_ds = MessageDataset(X_val, y_val, tokenizer, args.max_length, dynamic_padding=use_dynamic_pad)
 
     # Balanced class weights: N / (2 * count_c)
     counts = np.bincount(y_train, minlength=2).astype(float)
@@ -268,12 +304,19 @@ def main() -> int:
         "callbacks": callbacks,
     }
     if not args.tiny_offline_test:
+        trainer_kwargs["data_collator"] = DataCollatorWithPadding(
+            tokenizer=tokenizer, pad_to_multiple_of=8 if args.fp16 else None
+        )
         if "processing_class" in trainer_sig:
             trainer_kwargs["processing_class"] = tokenizer
         elif "tokenizer" in trainer_sig:
             trainer_kwargs["tokenizer"] = tokenizer
 
-    trainer = WeightedTrainer(class_weights=class_weights, **trainer_kwargs)
+    trainer = WeightedTrainer(
+        class_weights=class_weights,
+        label_smoothing=args.label_smoothing,
+        **trainer_kwargs,
+    )
     trainer.train()
 
     best_dir = out_dir / "best_model"
@@ -302,6 +345,9 @@ def main() -> int:
             "max_length": args.max_length,
             "batch_size": args.batch_size,
             "lr": args.lr,
+            "weight_decay": args.weight_decay,
+            "label_smoothing": args.label_smoothing,
+            "dropout": args.dropout,
             "epochs": args.epochs,
             "max_steps": args.max_steps,
             "fp16": bool(args.fp16 and torch.cuda.is_available()),

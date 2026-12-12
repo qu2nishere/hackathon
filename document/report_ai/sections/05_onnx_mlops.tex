@@ -1,0 +1,77 @@
+\chapter{Xuất Mô hình ONNX, Lượng tử hóa INT8 và Đồng bộ MLOps}
+
+Việc đưa một mô hình Transformer 97 triệu tham số từ môi trường huấn luyện GPU sang máy chủ FastAPI chạy CPU (Docker / Hugging Face Spaces) đòi hỏi giải quyết đồng thời bài toán tương thích phiên bản, độ chính xác số học sau nén và cơ chế cập nhật không gián đoạn. Chương này trình bày các phát hiện kỹ thuật thực tế khi xuất ONNX cho ViSoBERT và quy trình MLOps đồng bộ hóa qua Hugging Face Hub.
+
+\section{Ba lỗi kỹ thuật thực tế khi xuất ONNX cho ViSoBERT và cách khắc phục}
+
+Trong quá trình kiểm thử đường ống tự động (\texttt{training/scripts/dry\_run.py --use-real-visobert}) trên môi trường PyTorch 2.6 + \texttt{transformers 5.13.0} + \texttt{onnxruntime 1.29.0}, nhóm đã phát hiện và xử lý triệt để ba lỗi tinh tế vốn rất dễ bị bỏ qua nếu chỉ kiểm tra mô hình chạy được mà không đo chênh lệch xác suất:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=5pt]
+  \item \textbf{Lỗi dummy input trùng \texttt{pad\_token\_id = 1} của XLM-RoBERTa:}
+  Khác với BERT thông thường dùng \texttt{pad\_token\_id = 0}, kiến trúc XLM-RoBERTa/ViSoBERT quy định \texttt{pad\_token\_id = 1}. Khi khởi tạo dữ liệu mẫu để trace bằng \texttt{torch.ones((1, 16))}, toàn bộ chuỗi đầu vào bị hiểu nhầm là token đệm, khiến hàm \texttt{create\_position\_ids\_from\_input\_ids} sinh đồ thị vị trí sai lệch. \emph{Khắc phục:} Sử dụng batch mẫu 2 dòng gồm đầy đủ token đầu câu (\texttt{0}), token nội dung (\texttt{5..10}), token kết thúc (\texttt{2}) và token đệm (\texttt{1}) kết hợp \texttt{attention\_mask} có cả giá trị $1$ và $0$ để trace chính xác cả hai nhánh có đệm và không đệm.
+
+  \item \textbf{Lỗi trace \texttt{masking\_utils.py} trên \texttt{transformers 5.x}:}
+  Từ \texttt{transformers 5.x}, hàm \texttt{forward()} mặc định gọi \texttt{masking\_utils} chứa các nhánh điều kiện Python phụ thuộc trực tiếp vào kích thước chuỗi đầu vào (\texttt{attention\_mask.shape[-1]}), sinh nhiều cảnh báo \texttt{TracerWarning} khi xuất bằng legacy ONNX exporter. \emph{Khắc phục:} Không cần cài thêm gói ngoài (\texttt{optimum}/\texttt{onnxscript}); lớp bao \texttt{\_LogitsOnlyWrapper} trong \texttt{training/scripts/export\_onnx.py} tính trực tiếp mặt nạ cộng 4 chiều cho XLM-RoBERTa:
+  \begin{equation}
+    M_{4\text{D}} = \big(1.0 - \text{attention\_mask}_{[:, \text{None}, \text{None}, :]}\big) \times (-10000.0),
+  \end{equation}
+  và gọi thẳng \texttt{roberta.embeddings} $\to$ \texttt{roberta.encoder} $\to$ \texttt{classifier}, loại bỏ $100\%$ \texttt{TracerWarning} và đảm bảo đồ thị ONNX sạch trên cả \texttt{transformers 4.x} (Colab/Kaggle) lẫn \texttt{5.x} (local).
+
+  \item \textbf{Lỗi bật lại Dropout ngầm sau \texttt{torch.onnx.export()} (lệch FP32 tới $10.06\%$):}
+  Khi kiểm chứng độ tương đương trên $27$ mẫu giả ban đầu, bản ONNX FP32 bị lệch xác suất tới $\max |\Delta p| = 0.1006$ so với PyTorch dù đầu ra của wrapper khớp $0.0$ trước khi xuất. Truy vết sâu cho thấy: mặc dù đã gọi \texttt{model.eval()}, đối tượng \texttt{wrapper = \_LogitsOnlyWrapper(model)} khi khởi tạo có thuộc tính mặc định \texttt{wrapper.training = True}. Bên trong \texttt{torch.onnx.export()}, PyTorch lưu trạng thái gốc (\texttt{True}), tạm chuyển sang \texttt{eval} để xuất đồ thị, rồi trong khối \texttt{finally} \emph{khôi phục đệ quy \texttt{wrapper.train(True)}} --- vô tình bật lại toàn bộ các tầng Dropout của \texttt{model} ở bước kiểm chứng ngay sau đó! \emph{Khắc phục:} Bắt buộc gọi \texttt{wrapper.eval()} trước khi xuất và gọi lại \texttt{model.eval()} trước vòng lặp kiểm chứng. Kết quả: \textbf{sai số ONNX FP32 giảm từ $0.1006$ về đúng $0.000000$}.
+\end{enumerate}
+
+\section{Lượng tử hóa động INT8 chọn lọc và đánh đổi triển khai}
+
+Sau khi xuất đồ thị FP32 sạch (\texttt{opset\_version = 17}, bật \texttt{do\_constant\_folding = True}), tệp \texttt{model\_fp32.onnx} ($372.36\text{ MB}$) được tiền xử lý đồ thị bằng \texttt{quant\_pre\_process} rồi nén bằng lượng tử hóa động (\texttt{quantize\_dynamic}). Để tối ưu cân bằng giữa tốc độ CPU và độ chính xác xác suất:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item Chỉ lượng tử hóa các phép nhân ma trận \texttt{MatMul} của $12$ tầng encoder bằng kiểu \texttt{QuantType.QUInt8} kết hợp \textbf{lượng tử hóa theo từng kênh (\texttt{per\_channel = True})}.
+  \item \textbf{Giữ nguyên FP32 cho các lớp \texttt{Embedding} và đầu phân loại \texttt{Gemm}} (\texttt{classifier.dense}, \texttt{classifier.out\_proj}) vì chúng chiếm dung lượng nhỏ nhưng ảnh hưởng trực tiếp đến biên quyết định xác suất.
+\end{itemize}
+
+Thực nghiệm kiểm chứng trên $100$ mẫu từ tập \texttt{val.csv} (Bảng~\ref{tab:onnx-benchmark} và Hình~\ref{fig:onnx-tradeoff}) cho thấy bức tranh đánh đổi rõ ràng giữa ba phương án suy luận CPU:
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh dung lượng, độ trễ CPU và sai số xác suất giữa các định dạng mô hình.}
+\label{tab:onnx-benchmark}
+\small
+\begin{tabularx}{\textwidth}{@{}L r r r r r@{}}
+\toprule
+\textbf{Cấu hình mô hình} & \textbf{Dung lượng} & \textbf{CPU TB} & \textbf{CPU P95} & \textbf{$\overline{|\Delta p|}$} & \textbf{$\max |\Delta p|$} \\
+\midrule
+TF-IDF Baseline (\texttt{baseline.joblib}) & $0.98\text{ MB}$ & $\approx 1.5\text{ ms}$ & $\approx 3.0\text{ ms}$ & --- & --- \\
+viSoBERT ONNX FP32 (\texttt{model\_fp32.onnx}) & $372.36\text{ MB}$ & $\approx 235\text{ ms}$ & $\approx 420\text{ ms}$ & $0.0000$ & $0.0000$ \\
+viSoBERT v1 ONNX INT8 (\texttt{model.onnx}) & $128.21\text{ MB}$ & $105.5\text{ ms}$ & $255.8\text{ ms}$ & $0.0023$ & $0.0332$ \\
+viSoBERT v3 ONNX INT8 (\texttt{model.onnx}) & $128.21\text{ MB}$ & $126.7\text{ ms}$ & $256.8\text{ ms}$ & $0.0023$ & $0.0428$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig6_onnx_tradeoff.png}
+  \caption{Đánh đổi dung lượng/độ trễ CPU (a) và kiểm chứng sai số xác suất PyTorch vs ONNX (b).}
+  \label{fig:onnx-tradeoff}
+\end{figure}
+
+Nhìn vào Bảng~\ref{tab:onnx-benchmark}, lượng tử hóa \texttt{per-channel QUInt8} cắt giảm gần \textbf{$3\times$ dung lượng} ($372.36 \to 128.21\text{ MB}$), giữ độ trễ CPU trung bình ở mức \textbf{$105.5$--$126.7\text{ ms}$} (P95 $\approx 256\text{ ms}$, nhỏ hơn $3\times$ so với ngưỡng SLA $800\text{ ms}$) và sai số trung bình cực thấp ($\overline{|\Delta p|} = 0.0023$, tức $0.23\%$). Tuy nhiên, trên một số ít mẫu nằm sát biên quyết định $p \approx 0.5$ (nơi đạo hàm hàm softmax $\sigma'(z) = p(1-p)$ đạt cực đại $0.25$), độ lệch cực đại của INT8 đạt $0.0332$--$0.0428$, vượt nhẹ ngưỡng đặc tả $0.02$. Vì vậy, hệ thống giữ \emph{cả hai tệp} (\texttt{model.onnx} và \texttt{model\_fp32.onnx}) trên kho Hugging Face và cho phép máy chủ chuyển đổi linh hoạt qua biến môi trường \texttt{ONNX\_PRECISION=int8|fp32} mà không cần sửa mã nguồn.
+
+\section{Quy trình đồng bộ MLOps qua Hugging Face Hub}
+
+Để tách biệt hoàn toàn vòng đời huấn luyện ngoại tuyến (nhóm Model) với vòng đời triển khai dịch vụ (nhóm Server), toàn bộ tệp mô hình được trao đổi qua một kho duy nhất trên Hugging Face Hub: \texttt{morex3/scamshield-vi-model} (chi tiết tại \texttt{document/model-sync.md}). Quy trình đồng bộ gồm bốn cơ chế bảo đảm an toàn sản phẩm:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Đóng gói chuẩn hóa có kiểm tra trước (\texttt{training/scripts/publish\_model.py}):} Trước khi đẩy lên Hub, script kiểm tra đầy đủ các tệp bắt buộc (\texttt{model.onnx}, tokenizer, \texttt{config.json}, \texttt{labels.json}, \texttt{preprocess\_config.json}, \texttt{baseline.joblib}), tự sinh tệp \texttt{manifest.json} chứa phiên bản mô hình, \texttt{preprocess\_version}, \texttt{sklearn\_version}, mã commit Git và chỉ số thực nghiệm tương ứng, đồng thời gắn thẻ phiên bản Git tag (\texttt{v1}, \texttt{v3}, \texttt{v4}...) để máy chủ có thể ghim cứng khi trình diễn.
+  \item \textbf{Tách biệt tải và nạp mô hình (\texttt{server/scripts/pull\_model.py}):} Máy chủ mặc định không phụ thuộc mạng khi khởi động (\texttt{HF\_DOWNLOAD\_ON\_START = false}); lệnh \texttt{pull\_model.py} chỉ tải các tệp thay đổi (bỏ qua \texttt{model\_fp32.onnx} nặng $390\text{ MB}$ trừ khi truyền cờ \texttt{--fp32}), sau đó nạp thử và chấm điểm một tin lừa đảo mẫu để xác nhận đầu cuối.
+  \item \textbf{Tự cập nhật nóng không cần khởi động lại (\texttt{app/services/model\_updater.py}):} Khi bật \texttt{HF\_AUTO\_UPDATE\_MINUTES = 10}, máy chủ định kỳ kiểm tra commit mới nhất trên nhánh \texttt{main} của kho mô hình; nếu có bản mới, tải về thư mục tạm, kiểm tra nạp thành công rồi hoán đổi con trỏ mô hình trong bộ nhớ. Nếu bản mới lỗi (lệch phiên bản hoặc hỏng tệp), máy chủ tự động giữ nguyên mô hình cũ đang hoạt động.
+  \item \textbf{Nhận diện độ chính xác theo nội dung đồ thị ONNX:} Máy chủ tự phân tích các nút toán tử bên trong tệp ONNX (\texttt{MatMulInteger} / \texttt{DynamicQuantizeLinear}) để báo nhãn \texttt{-int8} hay \texttt{-fp32} trung thực tại điểm cuối \texttt{GET /health}, tránh sai lệch do đặt nhầm tên tệp.
+\end{enumerate}
+
+\section{Khắc phục tương thích môi trường Windows và GPU cục bộ}
+
+Trong quá trình triển khai thực chiến trên máy phát triển Windows (Python 3.12, GPU GTX 1650), nhóm đồng thời xử lý hai rào cản hạ tầng quan trọng:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Chặn tải \texttt{pytorch\_model.bin} trên \texttt{transformers 5.x}:} Do lỗ hổng bảo mật \texttt{CVE-2025-32434}, \texttt{transformers 5.x} từ chối nạp tệp trọng số \texttt{.bin} (định dạng của \texttt{uitnlp/visobert}) nếu \texttt{torch < 2.6}. Nhóm đã nâng cấp lên \texttt{torch 2.6.0+cu124} để nạp an toàn mà không dùng bất kỳ biện pháp vượt rào bảo mật nào.
+  \item \textbf{Lỗi treo tải nền Xet của \texttt{huggingface\_hub} trên Windows:} Khi tải tệp lớn qua backend Xet trên Windows dễ xảy ra hiện tượng tệp \texttt{*.incomplete} đứng yên ở $0\text{ MB}$. Việc đặt biến \texttt{os.environ.setdefault("HF\_HUB\_DISABLE\_XET", "1")} ngay đầu \texttt{train\_visobert.py} đã khắc phục triệt để lỗi này và ổn định cả chiều tải xuống lẫn chiều đẩy mô hình lên Hub.
+\end{itemize}

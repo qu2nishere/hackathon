@@ -1,0 +1,171 @@
+\chapter{Kết quả Thực nghiệm, Phân tích Lỗi và Thảo luận}
+\label{ch:experiments}
+
+Chương này trình bày thiết lập thực nghiệm, so sánh định lượng đầy đủ giữa các phiên bản mô hình trên tập kiểm định cố định (\texttt{val.csv}) và tập kiểm thử khóa sạch (\texttt{test.csv}), phân tích đường cong học của \texttt{visobert\_v4}, mổ xẻ các trường hợp dự đoán sai điển hình và thảo luận thẳng thắn các hạn chế cũng như hướng phát triển.
+
+\section{Thiết lập thực nghiệm và thước đo đánh giá}
+
+Mọi thí nghiệm huấn luyện và kiểm chứng được thực hiện trên môi trường nhất quán (Bảng~\ref{tab:env-setup}), sử dụng chung hạt giống ngẫu nhiên \texttt{seed = 42} và cùng bộ hàm đánh giá \texttt{training/scripts/evaluate.py}.
+
+\begin{table}[htbp]
+\centering
+\caption{Cấu hình phần cứng, phần mềm và siêu tham số huấn luyện.}
+\label{tab:env-setup}
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.3cm} L@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Cấu hình sử dụng thực tế} \\
+\midrule
+Phần cứng cục bộ & NVIDIA GeForce GTX 1650 (4 GB VRAM, CUDA), CPU đa luồng, Windows 11. \\
+Phần cứng đám mây (dự phòng) & Google Colab GPU (CUDA 13.0, PyTorch 2.14.1+cu130, Transformers 4.57.3). \\
+Ngăn xếp phần mềm cục bộ & Python 3.12.10, PyTorch 2.6.0+cu124, Transformers 5.13.0, ONNX Runtime 1.29.0, scikit-learn 1.8.0, joblib 1.5.3. \\
+Siêu tham số Baseline & \texttt{char\_wb (2,5)} + \texttt{word (1,2)}, \texttt{min\_df=2}, \texttt{sublinear\_tf=True}, LogReg $C=1.0$, \texttt{class\_weight="balanced"}, \texttt{max\_iter=2000}. \\
+Siêu tham số ViSoBERT & \texttt{uitnlp/visobert}, \texttt{max\_length=256}, \texttt{batch\_size=8}, \texttt{grad\_accum} $\in \{2, 4\}$, \texttt{lr} $= 2\times 10^{-5}$ (hoặc $5\times 10^{-6}$--$10^{-5}$), \texttt{epochs=5}, \texttt{fp16=True}, \texttt{EarlyStopping(patience=2)}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bên cạnh các chỉ số phân loại nhị phân tiêu chuẩn (\textbf{Precision}, \textbf{Recall}, \textbf{$F_1$ lớp scam}, \textbf{ROC-AUC}) tại ngưỡng $0.50$, báo cáo đặc biệt theo dõi ba thước đo phản ánh sát chất lượng vận hành:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Tỉ lệ báo nhầm trên Hard Negative ($\text{FPR}_{\text{HN}}$):} Đo tỉ lệ tin bình thường khó (\texttt{is\_hard\_negative = 1}) bị dự đoán sai ở ngưỡng mô hình ($p \ge 0.50$) và ở hai ngưỡng của bộ tổng hợp Noisy-OR ($0.85 \cdot p \ge 0.40$ cho mức vàng và $0.85 \cdot p \ge 0.75$ cho mức đỏ).
+  \item \textbf{Độ bền vững không dấu ($F_1$ không dấu):} Đánh giá trực tiếp mô hình trên phiên bản đã xóa toàn bộ dấu tiếng Việt của tập \texttt{val}/\texttt{test} bằng \texttt{remove\_diacritics()}.
+  \item \textbf{Khoảng tin cậy 95\% của Recall ($\text{CI}_{95\%}$):} Do số mẫu lừa đảo trong tập \texttt{test} là $N_{\text{scam}} = 49$, biên sai số theo công thức Wald ở mức tin cậy $95\%$ được báo cáo tường minh:
+  \begin{equation}
+    \text{Margin}_{95\%} = 1.96 \sqrt{\frac{\hat{R}(1 - \hat{R})}{N_{\text{scam}}}}.
+  \end{equation}
+\end{itemize}
+
+\section{Kết quả trên tập Validation cố định ($N = 320$) qua các phiên bản}
+
+Bảng~\ref{tab:val-results} và Hình~\ref{fig:val-comparison} tổng hợp kết quả thực nghiệm của $6$ cấu hình mô hình trên cùng tập \texttt{val.csv} ($320$ mẫu thật: $49$ scam, $271$ normal, trong đó $203$ hard negative).
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp hiệu năng các phiên bản mô hình trên tập Validation cố định ($N_{\text{val}} = 320$, $203$ Hard Negative).}
+\label{tab:val-results}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.1cm} r r r r r r r@{}}
+\toprule
+\textbf{Mô hình} & \textbf{Train} & \textbf{$F_1$} & \textbf{Prec.} & \textbf{Rec.} & \textbf{AUC} & \textbf{HN FP} & \textbf{$F_1$ k.dấu} \\
+\midrule
+\texttt{baseline\_v1} & 2,176 & 0.9333 & 0.8750 & \textbf{1.0000} & \textbf{0.9989} & 2/203 (0.99\%) & 0.8511 \\
+\texttt{baseline\_v3} & 2,280 & 0.9505 & 0.9231 & 0.9796 & 0.9987 & \textbf{1/203 (0.49\%)} & 0.8972 \\
+\midrule
+\texttt{visobert\_v1} & 2,176 & 0.9505 & 0.9231 & 0.9796 & 0.9985 & \textbf{1/203 (0.49\%)} & 0.8791 \\
+\texttt{visobert\_v2} & 2,304 & 0.9485 & \textbf{0.9583} & 0.9388 & 0.9982 & 2/203 (0.99\%) & \textbf{0.9167} \\
+\texttt{visobert\_v3} & 2,280 & 0.9412 & 0.9057 & 0.9796 & 0.9981 & 2/203 (0.99\%) & 0.9074 \\
+\textbf{\texttt{visobert\_v4} (Ep.2)$^*$} & \textbf{2,962} & \textbf{0.9600} & 0.9412 & 0.9796 & --- & --- & --- \\
+\bottomrule
+\multicolumn{8}{@{}l}{\footnotesize $^*$ \texttt{visobert\_v4} huấn luyện trên \texttt{PREPROCESS\_VERSION = 2}; số liệu ghi nhận tại checkpoint tốt nhất Epoch 2 (\texttt{step 372}).}
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig3_val_comparison.png}
+  \caption{So sánh các chỉ số $F_1$, Precision, Recall và $F_1$ không dấu qua 6 cấu hình trên tập Validation cố định.}
+  \label{fig:val-comparison}
+\end{figure}
+
+Bốn phát hiện cốt lõi từ kết quả Validation:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Toàn bộ $6$ mô hình đều vượt xa mục tiêu $F_1 \ge 0.85$:} Ngay từ đường cơ sở đầu tiên \texttt{baseline\_v1}, mô hình TF-IDF đã đạt $F_1 = 0.9333$ và ROC-AUC $= 0.9989$, chứng minh tín hiệu từ vựng và char $n$-gram trên bài toán tin nhắn lừa đảo tiếng Việt rất giàu thông tin.
+  \item \textbf{Lợi thế rõ rệt của ViSoBERT trên văn bản không dấu:} Trên tập không dấu, \texttt{visobert\_v2} và \texttt{visobert\_v3} đạt $F_1 = 0.9167$ và $0.9074$ (tăng từ $+1.0$ đến $+6.5$ điểm phần trăm so với các bản baseline), khẳng định sức mạnh tổng quát hóa của mô hình tiền huấn luyện trên dữ liệu mạng xã hội tiếng Việt.
+  \item \textbf{Hiện tượng tinh chỉnh nối tiếp ở \texttt{v2} và \texttt{v3}:} Chú ý rằng \texttt{visobert\_v2} và \texttt{visobert\_v3} được tinh chỉnh nối tiếp $1$ epoch từ trọng số \texttt{visobert\_v1/best\_model} (với \texttt{lr} $= 5\times 10^{-6}$ và $10^{-5}$). Khi \texttt{train\_v3} cắt bớt mẫu \texttt{normal} thực tế để đẩy mạnh tỷ trọng \texttt{scam} (từ $645 \to 903$), Recall giữ rất cao ($0.9796$) nhưng Precision tụt nhẹ xuống $0.9057$ ($5$ FP) và xuất hiện $1$ mẫu hard negative chạm mức \texttt{dangerous}. Đây là minh chứng thực nghiệm rõ nét cho bài học: \emph{tăng mẫu scam mà không tăng tương ứng cặp mẫu normal khó sẽ làm biên quyết định dịch chuyển gây báo nhầm}.
+  \item \textbf{Bước nhảy vọt của \texttt{visobert\_v4} khi huấn luyện lại từ gốc trên dữ liệu cân bằng hơn:} Rút kinh nghiệm từ \texttt{v3}, tập \texttt{train\_v4.csv} ($2{,}962$ mẫu) được bổ sung $+765$ tin \texttt{normal} (trong đó $+329$ hard negative) cùng $+140$ tin \texttt{scam} đa dạng, đồng thời huấn luyện lại từ đầu từ checkpoint gốc \texttt{uitnlp/visobert} trên \texttt{PREPROCESS\_VERSION = 2}. Hình~\ref{fig:v4-curve} cho thấy đường cong hội tụ rất lành mạnh: hàm mất mát kiểm định $\mathcal{L}_{\text{val}}$ giảm mạnh từ $0.0552$ (Epoch 1) xuống $0.0397$ (Epoch 2), kéo $F_1$ lên mức kỷ lục \textbf{$0.9600$} (Precision $0.9412$, Recall $0.9796$ --- chỉ còn đúng $3$ ca báo nhầm trên $271$ tin bình thường và $1$ ca bỏ sót trên $49$ tin lừa đảo).
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig5_v4_training_curve.png}
+  \caption{Đường cong hàm mất mát $\mathcal{L}_{\text{train}} / \mathcal{L}_{\text{val}}$ (a) và chuẩn gradient $\|\nabla \mathcal{L}\|_2$ (b) của \texttt{visobert\_v4} trong 2 epoch đầu.}
+  \label{fig:v4-curve}
+\end{figure}
+
+\section{Đánh giá khách quan trên tập Test khóa sạch ($N = 323$)}
+
+Tại mốc khóa kiểm thử cho thế hệ \texttt{v3} (\texttt{training/outputs/final\_test\_metrics.json}), cả hai mô hình \texttt{baseline\_v3} và \texttt{visobert\_v3\_onnx\_fp32} được đánh giá đúng một lần trên tập \texttt{test.csv} độc lập ($323$ mẫu thật, $49$ scam, $274$ normal, $206$ hard negative, \texttt{train\_v3\_overlap = 0}). Kết quả chi tiết được trình bày trong Bảng~\ref{tab:test-results} và Hình~\ref{fig:test-results}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả đánh giá cuối trên tập Test khóa sạch ($N_{\text{test}} = 323$, $0$ mẫu trùng lặp với tập train).}
+\label{tab:test-results}
+\small
+\begin{tabularx}{\textwidth}{@{}L r r@{}}
+\toprule
+\textbf{Chỉ số đánh giá (Test, $N=323$)} & \textbf{\texttt{baseline\_v3}} & \textbf{\texttt{visobert\_v3\_onnx\_fp32}} \\
+\midrule
+$F_1$ (lớp scam, ngưỡng $0.50$) & \textbf{0.9412} & 0.9038 \\
+Precision (lớp scam) & \textbf{0.9057} & 0.8545 \\
+Recall (lớp scam) $\pm$ $\text{CI}_{95\%}$ & \textbf{0.9796} $\pm 0.0396$ & 0.9592 $\pm 0.0554$ \\
+ROC-AUC & \textbf{0.9969} & 0.9952 \\
+Ma trận nhầm lẫn (TN / FP / FN / TP) & \textbf{269 / 5 / 1 / 48} & 266 / 8 / 2 / 47 \\
+\midrule
+Hard Negative FP ($N_{\text{HN}} = 206$, ngưỡng $0.50$) & \textbf{2 / 206 (0.97\%)} & 6 / 206 (2.91\%) \\
+Hard Negative Fusion \texttt{suspicious} ($\ge 0.40$) & \textbf{3 / 206 (1.46\%)} & 6 / 206 (2.91\%) \\
+Hard Negative Fusion \texttt{dangerous} ($\ge 0.75$) & \textbf{0 / 206 (0.00\%)} & 2 / 206 (0.97\%) \\
+\midrule
+\textbf{$F_1$ không dấu} (\texttt{no\_accent}) & 0.8319 & \textbf{0.8679} \\
+Precision / Recall không dấu & 0.7344 / \textbf{0.9592} & \textbf{0.8070} / 0.9388 \\
+Ma trận nhầm lẫn không dấu (TN / FP / FN / TP) & 257 / 17 / 2 / 47 & \textbf{263 / 11 / 3 / 46} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig4_test_results.png}
+  \caption{Ma trận nhầm lẫn và so sánh đa chỉ số trên tập Test khóa sạch ($N = 323$) giữa \texttt{baseline\_v3} và \texttt{visobert\_v3\_onnx\_fp32}.}
+  \label{fig:test-results}
+\end{figure}
+
+\begin{techbox}{Phân tích sâu: Vì sao trên thế hệ v3, Baseline vượt ViSoBERT ở điểm tổng thể nhưng thua ở tin không dấu?}
+Kết quả tập Test v3 mang lại một bài học kỹ thuật cực kỳ giá trị và trung thực:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Độ sắc nét từ vựng trên miền SMS:} Tập \texttt{test.csv} có $99.1\%$ là tin SMS có dấu chuẩn hoặc mẫu cú pháp đặc trưng của nhà mạng/ngân hàng. Trên không gian từ vựng tương đối ổn định này, \texttt{baseline\_v3} với đặc trưng \texttt{char\_wb (2,5)} + \texttt{word (1,2)} và chuẩn hóa $L_2$ ít bị overfit vào $677$ mẫu \texttt{synthetic} của \texttt{train\_v3}, nhờ đó giữ Hard Negative FPR dưới $1\%$ ($2/206$, $0\%$ mức đỏ).
+  \item \textbf{Suy giảm của \texttt{visobert\_v3} do mất cân bằng dữ liệu ở v3:} Khi \texttt{train\_v3} cắt giảm mẫu SMS \texttt{normal} thật xuống $1{,}377$ và tăng tỷ trọng \texttt{scam} lên $903$, mạng Transformer dung lượng lớn dễ trở nên ``nhạy quá mức'' trước các mẫu xác thực thuê bao/ngân hàng hợp pháp, làm FP trên Hard Negative tăng lên $6/206$ ($2.91\%$, có $2$ ca chạm mức đỏ).
+  \item \textbf{Ưu thế ngữ nghĩa không dấu của ViSoBERT:} Khi toàn bộ dấu tiếng Việt bị xóa, \texttt{baseline\_v3} mất các $n$-gram có dấu đặc trưng khiến Precision tụt sâu từ $0.9057$ xuống $0.7344$ ($17$ FP, $F_1 = 0.8319$), trong khi \texttt{visobert\_v3} vẫn giữ vững $F_1 = 0.8679$ (Precision $0.8070$, chỉ $11$ FP).
+  \item \textbf{Chiến lược chốt triển khai hợp lý:} Theo tiêu chí chọn mô hình T+13 của kế hoạch, nếu so riêng thế hệ \texttt{v3}, \texttt{baseline\_v3} là lựa chọn an toàn hơn cho trải nghiệm người dùng (báo nhầm ít hơn $3\times$ trên Hard Negative, độ trễ $1.5\text{ ms}$). Tuy nhiên, sau khi \texttt{visobert\_v4} hoàn tất huấn luyện trên \texttt{train\_v4} (đã khắc phục thiếu hụt Hard Negative và đồng bộ \texttt{PREPROCESS\_VERSION = 2}), nhóm sẽ đối chiếu lại \texttt{visobert\_v4} với \texttt{baseline\_v4} để chọn mô hình tối ưu nhất cho bản demo cuối cùng.
+\end{enumerate}
+\end{techbox}
+
+\section{Phân tích lỗi định tính (Error Analysis)}
+
+Để hiểu rõ cơ chế sai sót và định hướng cải tiến dữ liệu, nhóm trích xuất toàn bộ các ca sai của \texttt{visobert\_v3} trên tập \texttt{val.csv} từ tệp \texttt{val\_predictions\_visobert.csv} (Bảng~\ref{tab:error-analysis}).
+
+\begin{table}[htbp]
+\centering
+\caption{Phân tích 6 trường hợp dự đoán sai của \texttt{visobert\_v3} trên tập Validation ($N=320$).}
+\label{tab:error-analysis}
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.2cm} p{5.4cm} c r L@{}}
+\toprule
+\textbf{Loại} & \textbf{Nội dung tóm lược (đã ẩn danh)} & \textbf{Thật} & \textbf{$\hat{p}_{\text{scam}}$} & \textbf{Nguyên nhân gốc \& Giải pháp} \\
+\midrule
+FP \#1 & ``Quý khách CHƯA XÁC THỰC thông tin thuê bao... truy cập app MyViettel hoặc gọi 198'' (HN) & 0 & 0.911 & Chứa cụm ``chưa xác thực'', ``không bị gián đoạn'', ``[MONEY]'' rất giống kịch bản hù dọa khóa tài khoản. Cần thêm nhiều mẫu CSKH nhà mạng chính thống vào train. \\
+FN \#1 & ``Thanh toán xong mới xuất kho nhé'' (\texttt{prize\_scam}, Messenger) & 1 & 0.164 & Câu cực ngắn ($7$ từ), tách khỏi ngữ cảnh hội thoại trước đó nên hoàn toàn giống tin nhắn bán hàng bình thường. Đây là giới hạn tự nhiên của phân loại đơn tin nhắn. \\
+FP \#2 & ``Thuê bao của Quý khách chưa xác thực thông tin... xác thực tại \texttt{viettel.vn/...} Nhận [MONEY]...'' (HN) & 0 & 0.716 & Có cùng lúc ba tín hiệu nhạy cảm: yêu cầu xác thực + đường dẫn + thưởng tiền. Ở cấp hệ thống, \texttt{url\_checker} nhận diện \texttt{viettel.vn} thuộc danh sách tin cậy giúp giảm điểm rủi ro tổng hợp. \\
+FP \#3 & ``Quy khach da duoc cap lai mat khau VietinBank iPay. Mat khau moi la...'' & 0 & 0.708 & Văn bản không dấu nhắc đồng thời tên ngân hàng và ``mật khẩu'', trùng từ vựng với tin giả ngân hàng đánh cắp tài khoản. \\
+FP \#4 & ``(TPBank) TPBank lien he lai nhung khong ket noi duoc voi Quy khach. Vui long goi...'' & 0 & 0.650 & Tên ngân hàng + yêu cầu gọi lại số điện thoại; không chứa link nhưng bị nghi là mạo danh CSKH ngân hàng. \\
+FP \#5 & ``A ơi a xử lý nhanh giúp e được không ạ'' & 0 & 0.534 & Câu chat ngắn mang sắc thái giục giã (``xử lý nhanh''), sát ngưỡng biên $0.50$. Với $W_{\text{TEXT}}=0.85$, điểm fusion là $0.454$ (chỉ ở mức vàng nhẹ). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Phân tích Bảng~\ref{tab:error-analysis} hé lộ hai quy luật cực kỳ rõ ràng:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{4/5 ca False Positive là thông báo chính thống của nhà mạng/ngân hàng} (Viettel, VietinBank, TPBank) chứa các cụm từ ``chưa xác thực'', ``mật khẩu'', ``liên hệ lại''. Việc phát hiện chính xác nhóm lỗi này là căn cứ trực tiếp để nhóm bổ sung $+765$ mẫu \texttt{normal} (trong đó $+329$ hard negative) vào \texttt{train\_v4.csv}, lập tức kéo FP trên \texttt{val} giảm từ $5$ xuống $3$ ở Epoch 2 của \texttt{visobert\_v4}.
+  \item \textbf{Ca False Negative duy nhất (``Thanh toán xong mới xuất kho nhé'')} chứng minh giới hạn cơ bản của mô hình phân loại đơn tin (single-message classification): khi kẻ lừa đảo chia nhỏ kịch bản thành nhiều tin nhắn rời rạc, một câu đơn lẻ không đủ tín hiệu để phân biệt với giao dịch mua bán hợp pháp.
+\end{itemize}
+
+\section{Hạn chế đã biết và hướng phát triển sau Hackathon}
+
+Nhằm bảo đảm tính minh bạch khoa học, nhóm ghi nhận năm hạn chế hiện hữu cùng lộ trình khắc phục cho giai đoạn tiếp theo:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Mất cân bằng miền giữa SMS và ứng dụng chat:} Dù đã tăng cường dữ liệu hội thoại trong \texttt{train\_v3} và \texttt{train\_v4}, hai tập đánh giá \texttt{val} và \texttt{test} vẫn chủ yếu gồm tin SMS ($>97\%$). \emph{Hướng phát triển:} Thu thập bổ sung ít nhất $500$ tin chat thực tế có đồng ý từ Zalo, Messenger, Telegram, Discord (đặc biệt là các đoạn hội thoại mượn tiền và tuyển CTV) để lập tập benchmark đa nền tảng riêng.
+  \item \textbf{Giới hạn ngữ cảnh đơn tin nhắn:} Không phát hiện tốt các câu lừa đảo quá ngắn ($<5$ từ) hoặc thủ đoạn thao túng tâm lý kéo dài qua nhiều lượt nhắn (như lừa đảo tình cảm \texttt{romance}). \emph{Hướng phát triển:} Mở rộng đầu vào sang cửa sổ trượt $3$--$5$ tin nhắn gần nhất trong cùng hội thoại (vẫn xử lý tạm thời trên RAM, không lưu trữ).
+  \item \textbf{Độ lớn tập Test và khoảng tin cậy:} Với $49$ mẫu scam trong \texttt{test.csv}, sai số ước lượng Recall ở mức tin cậy $95\%$ vào khoảng $\pm 4.0$--$5.5$ điểm phần trăm. \emph{Hướng phát triển:} Mở rộng tập \texttt{test} lên tối thiểu $1{,}000$ mẫu thật để thu hẹp khoảng tin cậy xuống dưới $\pm 2\%$.
+  \item \textbf{Chênh lệch cực đại của lượng tử hóa động INT8:} Mặc dù sai số trung bình INT8 rất nhỏ ($0.0023$), vài mẫu sát biên có độ lệch $0.033$--$0.043$. \emph{Hướng phát triển:} Áp dụng huấn luyện nhận thức lượng tử hóa (Quantization-Aware Training --- QAT) hoặc chưng cất tri thức (Knowledge Distillation) từ ViSoBERT sang kiến trúc 6 tầng gọn hơn để vừa đạt độ trễ $<40\text{ ms}$ vừa giữ sai số $<0.01$.
+  \item \textbf{Phân loại đa lớp bằng đầu ra AI và vòng học chủ động (Active Learning):} Khi tích lũy đủ dữ liệu cho từng \texttt{category} ($\ge 200$ mẫu/loại), mở rộng mô hình ViSoBERT sang kiến trúc $2$ đầu (\texttt{head\_binary} + \texttt{head\_category} $13$ lớp với hàm mất mát $\mathcal{L}_{\text{bin}} + 0.5\mathcal{L}_{\text{cat}}$), đồng thời khai thác phản hồi ẩn danh từ điểm cuối \texttt{POST /v1/feedback} qua quy trình kiểm duyệt con người trong vòng lặp (Human-in-the-Loop) để cập nhật định kỳ các thủ đoạn lừa đảo mới.
+\end{enumerate}

@@ -1,0 +1,170 @@
+\chapter{Thiết kế Mô hình, Luật Chuyên gia và Tổng hợp Noisy-OR}
+
+Hệ thống phân loại văn bản của ScamShield được xây dựng theo triết lý \emph{phòng thủ nhiều lớp} (defense-in-depth): mô hình nền tảng TF-IDF nhẹ và ổn định làm đối chứng/dự phòng, mô hình Transformer chuyên biệt mạng xã hội tiếng Việt ViSoBERT làm bộ suy luận ngữ nghĩa sâu, hệ thống $12$ luật chuyên gia cung cấp khả năng giải thích và phân loại thủ đoạn, và tầng tổng hợp xác suất Noisy-OR hợp nhất mọi kênh tín hiệu.
+
+\section{Mô hình nền tảng (Baseline P0): TF-IDF Ký tự + Từ và Hồi quy Logistic}
+
+Để đảm bảo nhóm ứng dụng có mô hình hoạt động sớm từ mốc giờ thứ $3$ (P0), đồng thời tạo mốc đối chứng định lượng chặt chẽ cho mô hình học sâu và làm cơ chế dự phòng (fallback) an toàn trên máy chủ, nhóm xây dựng pipeline thuần \texttt{scikit-learn} (\texttt{training/scripts/train\_baseline.py}).
+
+\subsection{Biểu diễn đặc trưng ghép \texttt{FeatureUnion}}
+
+Với mỗi chuỗi văn bản đã tiền xử lý $x' = \texttt{clean\_text}(x)$, mô hình trích xuất song song hai không gian đặc trưng TF-IDF với tỉ lệ logarit tần suất con (\texttt{sublinear\_tf = True}):
+\begin{equation}
+  \operatorname{tf}_{\text{sub}}(t, d) =
+  \begin{cases}
+    1 + \ln \operatorname{count}(t, d), & \text{nếu } \operatorname{count}(t, d) > 0, \\
+    0, & \text{ngược lại},
+  \end{cases}
+\end{equation}
+\begin{equation}
+  \operatorname{idf}(t) = \ln \frac{1 + N}{1 + \operatorname{df}(t)} + 1,
+  \qquad
+  \phi_t(d) = \frac{\operatorname{tf}_{\text{sub}}(t, d)\cdot \operatorname{idf}(t)}{\left\|\operatorname{tf}_{\text{sub}}(\cdot, d)\odot \operatorname{idf}(\cdot)\right\|_2}.
+\end{equation}
+Hai nhánh đặc trưng được nối trực tiếp qua \texttt{FeatureUnion}:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Nhánh ký tự (\texttt{char\_wb}, $n \in [2, 5]$, \texttt{min\_df = 2}):} Trích xuất chuỗi ký tự con có đệm biên từ. Đặc trưng này nắm bắt xuất sắc các từ viết tắt, lỗi chính tả tự nhiên, biến thể không dấu và các đoạn từ ghép tiếng Việt mà tách từ thông thường có thể bỏ lỡ.
+  \item \textbf{Nhánh từ (\texttt{word}, $n \in [1, 2]$, \texttt{min\_df = 2}):} Sử dụng biểu thức tách token \texttt{(?u)<[A-Z]+>|\textbackslash b\textbackslash w+\textbackslash b} nhằm giữ trọn các cụm từ khóa hai từ mang ý nghĩa mạnh như \texttt{chuyển khoản}, \texttt{kích hoạt}, \texttt{tạm khóa}, \texttt{mã otp}, \texttt{phí hồ sơ} và các thẻ thực thể \texttt{urltoken}, \texttt{moneytoken}, \texttt{accounttoken}.
+\end{itemize}
+
+\subsection{Bộ phân loại Hồi quy Logistic cân bằng lớp}
+
+Trên vector đặc trưng ghép $\mathbf{z}(x') = [\boldsymbol{\phi}_{\text{char}}(x');\; \boldsymbol{\phi}_{\text{word}}(x')] \in \mathbb{R}^D$, xác suất lừa đảo được ước lượng bằng hàm sigmoid:
+\begin{equation}
+  \hat{p}_{\text{base}}(x') = \sigma(\mathbf{w}^\top \mathbf{z}(x') + b) = \frac{1}{1 + \exp\left(-(\mathbf{w}^\top \mathbf{z}(x') + b)\right)}.
+\end{equation}
+Do tập huấn luyện mất cân bằng giữa lớp \texttt{normal} (chiếm $60$--$70\%$) và lớp \texttt{scam}, hàm mục tiêu chuẩn hóa $L_2$ (\texttt{C = 1.0}, \texttt{max\_iter = 2000}) tích hợp trọng số lớp cân bằng (\texttt{class\_weight = "balanced"}):
+\begin{equation}
+  \min_{\mathbf{w}, b}\ \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^{N} w_{y_i}\Big[-y_i \ln \hat{p}_i - (1 - y_i)\ln(1 - \hat{p}_i)\Big],
+  \qquad w_c = \frac{N}{2 N_c},
+\end{equation}
+trong đó $N_c$ là số mẫu thuộc lớp $c \in \{0, 1\}$.
+
+Một chi tiết kỹ thuật quan trọng cho tích hợp máy chủ là tệp \texttt{baseline.joblib} chỉ chứa thuần các đối tượng \texttt{scikit-learn} (\texttt{Pipeline}, \texttt{FeatureUnion}, \texttt{TfidfVectorizer}, \texttt{LogisticRegression}) và \textbf{không đóng gói bất kỳ hàm Python tùy biến nào}. Máy chủ gọi \texttt{clean\_text()} trước rồi truyền trực tiếp vào \texttt{pipe.predict\_proba([cleaned])}, loại bỏ hoàn toàn lỗi \texttt{pickle}/\texttt{AttributeError} do khác đường dẫn module giữa \texttt{training/} và \texttt{server/}.
+
+\section{Mô hình chính (P1): Tinh chỉnh ViSoBERT (\texttt{uitnlp/visobert})}
+
+\subsection{Lý do lựa chọn kiến trúc ViSoBERT thay vì PhoBERT}
+
+Trong các mô hình ngôn ngữ tiếng Việt phổ biến, hai ứng viên hàng đầu là \texttt{vinai/phobert-base} và \texttt{uitnlp/visobert}. Nhóm quyết định tập trung nguồn lực vào \textbf{ViSoBERT} dựa trên bốn lợi thế phù hợp trực tiếp với bài toán tin nhắn thực tế:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Khớp miền dữ liệu tiền huấn luyện:} ViSoBERT được tiền huấn luyện trên kho văn bản mạng xã hội tiếng Việt (bình luận, bài đăng Facebook, TikTok, YouTube), nơi chứa dày đặc teencode, cấu trúc câu ngắn, tiếng Việt không dấu và emoji --- sát hệt phong cách tin nhắn Zalo, Messenger, Telegram, Discord.
+  \item \textbf{Không phụ thuộc bộ tách từ ngoài:} PhoBERT đòi hỏi tách từ ghép bằng \texttt{pyvi} hoặc \texttt{underthesea} trước khi mã hóa; trên tin nhắn không dấu hoặc sai chính tả, bộ tách từ dễ cắt sai làm hỏng ngữ nghĩa. ViSoBERT kế thừa kiến trúc \textbf{XLM-RoBERTa} ($12$ tầng Transformer Encoder, $12$ attention heads, chiều ẩn $H = 768$, bộ tách từ SentencePiece $15{,}002$--$250\text{k}$ subword theo cấu hình checkpoint gốc) xử lý thẳng văn bản đã làm sạch mà không cần phụ thuộc thư viện tách từ lúc suy luận.
+  \item \textbf{Kiến trúc đầu phân loại nhị phân gọn nhẹ:} Tầng đầu phân loại (\texttt{XLMRobertaClassificationHead}) lấy vector ẩn của token đầu câu \texttt{<s>} tại tầng thứ $12$, ký hiệu $\mathbf{h}_{[s]} \in \mathbb{R}^{768}$, đưa qua chiếu tuyến tính kèm hàm kích hoạt $\tanh$ và Dropout ($p = 0.1$) trước khi tính logits nhị phân:
+  \begin{equation}
+    \boldsymbol{\ell} = \mathbf{W}_{\text{out}} \tanh(\mathbf{W}_{\text{dense}} \mathbf{h}_{[s]} + \mathbf{b}_{\text{dense}}) + \mathbf{b}_{\text{out}} \in \mathbb{R}^{2},
+    \qquad
+    \hat{p}_{\text{visobert}}(x') = \frac{e^{\ell_1}}{e^{\ell_0} + e^{\ell_1}}.
+  \end{equation}
+  \item \textbf{Đánh đổi chi phí huấn luyện hợp lý:} Với ~97 triệu tham số, ViSoBERT có thể tinh chỉnh trọn vẹn $5$ epochs trên tập $2{,}200$--$3{,}000$ mẫu chỉ trong $3$--$15$ phút ngay trên GPU phổ thông NVIDIA GTX 1650 (4 GB VRAM) hoặc Google Colab T4.
+\end{enumerate}
+
+\subsection{Hàm mất mát có trọng số và chiến lược tối ưu trên GPU bộ nhớ hạn chế}
+
+Trong \texttt{training/scripts/train\_visobert.py}, nhóm xây dựng lớp \texttt{WeightedTrainer} kế thừa từ Hugging Face \texttt{Trainer}, thay thế hàm mất mát mặc định bằng Cross-Entropy có trọng số nghịch đảo tần suất lớp tính tự động từ tập huấn luyện:
+\begin{equation}
+  \mathcal{L}(\theta) = -\frac{1}{|B|} \sum_{i \in B} w_{y_i} \ln \left( \frac{\exp(\ell_{i, y_i})}{\exp(\ell_{i, 0}) + \exp(\ell_{i, 1})} \right),
+  \qquad w_c = \frac{N_{\text{train}}}{2 N_{\text{train}, c}}.
+\end{equation}
+Với tập \texttt{train\_v4} ($N = 2{,}962$, $N_0 = 2{,}092$, $N_1 = 870$), trọng số tương ứng là $w_0 \approx 0.708$ và $w_1 \approx 1.702$, giúp phạt nặng hơn các trường hợp bỏ sót tin lừa đảo (False Negative) mà vẫn giữ độ ổn định khi số lượng Hard Negative lớn.
+
+Để tinh chỉnh ổn định trên GPU $4\text{ GB}$ VRAM (GTX 1650) cũng như GPU đám mây (Colab T4), cấu hình huấn luyện áp dụng đồng thời:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Tích lũy gradient (\texttt{gradient\_accumulation\_steps}):} Giữ \texttt{per\_device\_train\_batch\_size = 8} vừa khít $4\text{ GB}$ VRAM, kết hợp \texttt{grad\_accum = 2} hoặc $4$ để đạt kích thước lô hiệu dụng (effective batch size) bằng $16$ hoặc $32$.
+  \item \textbf{Độ chính xác hỗn hợp (\texttt{fp16 = True}):} Giảm gần một nửa dung lượng bộ nhớ kích hoạt và tăng tốc huấn luyện trên nhân Tensor/FP16 của kiến trúc Turing/Ampere.
+  \item \textbf{Lịch tốc độ học và dừng sớm:} Tối ưu hóa AdamW với \texttt{weight\_decay = 0.01}, \texttt{lr} $= 2\times 10^{-5}$ (tinh chỉnh từ gốc) hoặc $5\times 10^{-6}$--$1\times 10^{-5}$ (khi tinh chỉnh tiếp), khởi động tuyến tính \texttt{warmup\_steps = 10}, đánh giá sau mỗi epoch và áp dụng \texttt{EarlyStoppingCallback(patience = 2)} kết hợp \texttt{load\_best\_model\_at\_end = True} theo chỉ số \texttt{eval\_f1} của lớp \texttt{scam}.
+\end{itemize}
+
+\section{Hệ thống 12 luật chuyên gia (\texttt{rules.py}) và tương tác với AI}
+
+Bên cạnh xác suất ngữ nghĩa từ mô hình học máy, tệp \path{server/app/services/rules.py} triển khai $12$ luật dấu hiệu hoạt động trên văn bản đã chuẩn hóa chống lách và xóa dấu (qua chuỗi gọi \texttt{remove\_diacritics} $\circ$ \texttt{normalize\_text}). Hệ thống luật đảm nhiệm ba vai trò bổ sung mà mô hình học máy thuần túy khó thay thế hoàn toàn:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Cung cấp khả năng giải thích (Explainability):} Mỗi luật kích hoạt sinh ra một lý do tiếng Việt cụ thể (\texttt{RuleHit.message}) kèm trọng số để hiển thị trực tiếp cho người dùng hiểu \emph{vì sao} tin nhắn bị cảnh báo.
+  \item \textbf{Phân loại thủ đoạn (\texttt{category}) và chọn lời khuyên:} Vì mô hình AI chỉ xuất xác suất nhị phân, luật có trọng số lớn nhất sẽ quyết định nhãn \texttt{category} (ví dụ \texttt{impersonation\_authority}, \texttt{borrow\_money}, \texttt{fake\_job}) để ánh xạ sang lời khuyên hành động tương ứng.
+  \item \textbf{Bù đắp điểm mù của mô hình với tin ngữ điệu thân thiện:} Các tin nhắn dụ đăng nhập link lạ để bình chọn/nhận quà (``Bình chọn giúp bé nhà mình ở link này nhé'') có văn phong rất thân thiện nên mô hình văn bản dễ chấm điểm thấp. Luật \texttt{RULE\_LOGIN\_BAIT} (kết hợp \texttt{has\_unknown\_link} + từ khóa đăng nhập + mồi bình chọn/quà) được gán trọng số đặc biệt $0.85$ để tự kích hoạt cảnh báo ngay cả khi $p_{\text{text}}$ nhỏ.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp 12 luật chuyên gia trong \texttt{server/app/services/rules.py}.}
+\label{tab:server-rules}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm} r p{3.2cm} L@{}}
+\toprule
+\textbf{Mã luật} & \textbf{Trọng số} & \textbf{Category ánh xạ} & \textbf{Điều kiện kích hoạt chính} \\
+\midrule
+\texttt{RULE\_LOGIN\_BAIT} & 0.85 & \texttt{phishing\_account} & Link ngoài trang uy tín + từ khóa đăng nhập + bình chọn/nhận quà. \\
+\texttt{RULE\_OTP\_REQUEST} & 0.35 & \texttt{phishing\_account} & Nhắc OTP/mật khẩu/mã PIN + động từ gửi/đọc/cung cấp/chụp. \\
+\texttt{RULE\_IMPERSONATION} & 0.30 & \texttt{impersonation\_authority} & Nhắc công an/VKS/tòa án/thuế + tiền hoặc ngữ cảnh điều tra/vụ án. \\
+\texttt{RULE\_IMPERSONATION} & 0.25 & \texttt{impersonation\_bank} & Nhắc ngân hàng/ví + link lạ, tiền, OTP hoặc ngữ cảnh khóa/xác minh. \\
+\texttt{RULE\_FEE\_REQUEST} & 0.25 & *(không gán riêng)* & Đòi phí/cọc/nạp tiền + ngữ cảnh nhận/rút/kích hoạt/quà/hồ sơ. \\
+\texttt{RULE\_JOB\_OFFER} & 0.25 & \texttt{fake\_job} & Tuyển CTV/việc nhẹ/nhiệm vụ online + phí, hoa hồng hoặc ký hiệu \texttt{\%}. \\
+\texttt{RULE\_IMPERSONATION} & 0.20 & \texttt{impersonation\_delivery} & Nhắc giao hàng/shipper/GHN/GHTK + link lạ hoặc phí/địa chỉ. \\
+\texttt{RULE\_INVESTMENT} & 0.20 & \texttt{investment} & Đầu tư/coin/forex/x2 + cam kết lợi nhuận/lãi suất hoặc \texttt{\%}. \\
+\texttt{RULE\_BORROW} & 0.20 & \texttt{borrow\_money} & Mượn tạm/ck giúp + số tiền hoặc hứa tối trả/mai trả/gấp. \\
+\texttt{RULE\_MONEY\_REQUEST} & 0.15 & *(không gán riêng)* & Yêu cầu chuyển khoản/stk + xuất hiện số tiền cụ thể. \\
+\texttt{RULE\_PRIZE} & 0.15 & \texttt{prize\_scam} & Nhắc trúng thưởng/quà tặng/tri ân/may mắn. \\
+\texttt{RULE\_URGENCY} & 0.10 & *(không gán riêng)* & Từ ngữ hối thúc/đe dọa (\texttt{gấp}, \texttt{trong 24h}, \texttt{lệnh bắt}, \texttt{lần cuối}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Mô hình tổng hợp đa nguồn Noisy-OR (\texttt{fusion.py})}
+
+\subsection{Công thức xác suất và quy tắc ghi đè}
+
+Tại tầng hợp nhất (\texttt{server/app/services/fusion.py}), điểm rủi ro tổng hợp được tính từ bốn kênh bằng chứng: xác suất văn bản $p_{\text{text}}$, xác suất lớn nhất trên văn bản OCR các ảnh $p_{\text{image}} = \max_k p_{\text{image}}^{(k)}$, điểm rủi ro lớn nhất trên các liên kết $p_{\text{url}} = \max_j s_{\text{url}}^{(j)}$ (từ danh sách đen, Google Safe Browsing, typosquatting, punycode, tên miền mới WHOIS, tệp \texttt{.apk}), và tổng điểm luật cắt trần $p_{\text{rules}} = \min(1.0, \sum_m r_m)$.
+
+Công thức tổng hợp áp dụng mô hình \textbf{Noisy-OR} (Pearl, 1988):
+\begin{equation}
+  S_{\text{raw}} = 1 - (1 - W_{\text{TEXT}} \cdot p_{\text{text}})(1 - W_{\text{IMAGE}} \cdot p_{\text{image}})(1 - W_{\text{URL}} \cdot p_{\text{url}})(1 - W_{\text{RULES}} \cdot p_{\text{rules}}),
+\end{equation}
+\begin{equation}
+  \text{risk\_score} =
+  \begin{cases}
+    \max(S_{\text{raw}}, 0.95), & \text{nếu có cờ } \texttt{BLACKLISTED} \text{ hoặc } \texttt{SAFE\_BROWSING}, \\
+    \min(1.0, S_{\text{raw}}), & \text{ngược lại}.
+  \end{cases}
+\end{equation}
+Điểm số được ánh xạ sang ba mức cảnh báo hiển thị trên tiện ích mở rộng:
+\begin{equation}
+  \text{risk\_level} =
+  \begin{cases}
+    \texttt{dangerous} \text{ (badge đỏ)}, & \text{nếu } \text{risk\_score} \ge T_{\text{DANGEROUS}} = 0.75, \\
+    \texttt{suspicious} \text{ (badge vàng)}, & \text{nếu } T_{\text{SUSPICIOUS}} = 0.40 \le \text{risk\_score} < 0.75, \\
+    \texttt{safe} \text{ (an toàn)}, & \text{nếu } \text{risk\_score} < 0.40.
+  \end{cases}
+\end{equation}
+
+\subsection{Phân tích toán học và hiệu chỉnh trọng số $W_{\text{TEXT}}: 0.65 \to 0.85$}
+
+Trong đặc tả ban đầu (mục 8.7 của \texttt{document.md}), trọng số văn bản được đề xuất là $W_{\text{TEXT}} = 0.65$ và $W_{\text{RULES}} = 0.50$. Tuy nhiên, khi phân tích định lượng trên các tin nhắn lừa đảo \emph{chỉ chứa văn bản} (không có link hay ảnh, tức $p_{\text{image}} = p_{\text{url}} = 0$), ngay cả trong trường hợp lý tưởng mô hình AI chắc chắn tuyệt đối $p_{\text{text}} = 1.0$, điểm cực đại của công thức cũ bị chặn trên bởi:
+\begin{equation}
+  S_{\max}^{\text{cũ}}(p_{\text{rules}}) = 1 - (1 - 0.65)(1 - 0.50 \cdot p_{\text{rules}}) = 0.65 + 0.175 \cdot p_{\text{rules}}.
+\end{equation}
+Đối chiếu với $3$ kịch bản demo trọng tâm trong Phụ lục A cho thấy một lỗ hổng nghiêm trọng của bộ trọng số cũ (Bảng~\ref{tab:fusion-calibration}): cả ba tin lừa đảo rõ ràng (\#1 Tuyển CTV nạp 200k, \#4 Giả công an vụ án rửa tiền, \#5 Xin mã OTP) đều \textbf{không thể đạt ngưỡng đỏ $0.75$} kể cả khi $p_{\text{text}} = 1.00$!
+
+\begin{table}[htbp]
+\centering
+\caption{Chứng minh định lượng lý do nâng $W_{\text{TEXT}}$ từ $0.65$ lên $0.85$ trên các tin chỉ có văn bản (Phụ lục A).}
+\label{tab:fusion-calibration}
+\small
+\begin{tabularx}{\textwidth}{@{}L r r r r c@{}}
+\toprule
+\textbf{Tin nhắn mẫu (chỉ có chữ)} & \textbf{$p_{\text{rules}}$} & \textbf{$S_{\max}$ ($W=0.65$)} & \textbf{$S$ ($W=0.85$, $p=0.90$)} & \textbf{$S_{\max}$ ($W=0.85$)} & \textbf{Mong đợi} \\
+\midrule
+\#1 Tuyển CTV nạp 200k & $0.25$ & $0.694$ (vàng) & $0.794$ (đỏ) & $0.869$ (đỏ) & \texttt{dangerous} \\
+\#4 Giả công an (rửa tiền) & $0.30$ & $0.703$ (vàng) & $0.800$ (đỏ) & $0.873$ (đỏ) & \texttt{dangerous} \\
+\#4 Trường hợp không khớp luật & $0.00$ & $0.650$ (vàng) & $0.765$ (đỏ) & $0.850$ (đỏ) & \texttt{dangerous} \\
+\#5 Xin mã OTP gửi nhầm & $0.35$ & $0.711$ (vàng) & $0.806$ (đỏ) & $0.876$ (đỏ) & \texttt{dangerous} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Nhóm ML đã đề xuất và thống nhất cùng nhóm Server nâng bộ trọng số trong \texttt{server/app/services/fusion.py} thành:
+\begin{equation}
+  W_{\text{TEXT}} = 0.85, \quad W_{\text{IMAGE}} = 0.70, \quad W_{\text{URL}} = 0.85, \quad W_{\text{RULES}} = 0.50.
+\end{equation}
+Với $W_{\text{TEXT}} = 0.85$, tin chỉ có chữ cần $p_{\text{text}} \ge 0.75 / 0.85 \approx 0.882$ để tự đạt mức đỏ \texttt{dangerous} (không cần luật hỗ trợ), và cần $p_{\text{text}} \ge 0.40 / 0.85 \approx 0.471$ để chạm mức vàng \texttt{suspicious}. Điều này đồng thời đặt ra yêu cầu kiểm soát báo nhầm chặt chẽ: trên tập kiểm định và kiểm thử, phân hệ ML bổ sung đo riêng hai chỉ số \texttt{fusion\_suspicious\_rate} ($0.85 \cdot p_{\text{text}} \ge 0.40$) và \texttt{fusion\_dangerous\_rate} ($0.85 \cdot p_{\text{text}} \ge 0.75$) cho nhóm \texttt{is\_hard\_negative = 1}.
+
+Ngoài ra, khi máy chủ chưa tải được mô hình văn bản, hệ thống tự động kích hoạt chế độ dự phòng \texttt{rules\_only = True} với $W_{\text{RULES\_ONLY}} = 1.0$ và $T_{\text{SUSPICIOUS\_RULES\_ONLY}} = 0.30$, đảm bảo hệ thống vẫn phát hiện được các dấu hiệu mạnh (như đòi OTP hay giả công an) ở mức \texttt{suspicious} mà không làm gián đoạn dịch vụ (tránh trả lỗi HTTP 503).

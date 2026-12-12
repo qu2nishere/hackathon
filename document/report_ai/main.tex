@@ -1,0 +1,252 @@
+\documentclass[10pt,a4paper,oneside]{report}
+
+% --- XeLaTeX & Vietnamese typography (works on both Windows local & Overleaf) ---
+\usepackage{fontspec}
+\IfFontExistsTF{Cambria}{
+  \setmainfont{Cambria}
+}{
+  \IfFontExistsTF{TeX Gyre Pagella}{
+    \setmainfont{TeX Gyre Pagella}
+  }{
+    \setmainfont{DejaVu Serif}
+  }
+}
+\IfFontExistsTF{Consolas}{
+  \setmonofont[Scale=0.86]{Consolas}
+}{
+  \setmonofont[Scale=0.86]{DejaVu Sans Mono}
+}
+
+% --- Page geometry & spacing (pure LaTeX, zero extra packages) ---
+\usepackage[top=1.8cm, bottom=1.8cm, left=2.1cm, right=1.9cm]{geometry}
+\linespread{1.08}\selectfont
+\setlength{\parskip}{2.6pt}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+
+% --- Math, tables, graphics, TikZ, boxes, code ---
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, calc}
+\usepackage[hidelinks, bookmarksnumbered=true]{hyperref}
+
+% --- Academic notebook color palette ---
+\definecolor{NavyDark}{HTML}{1D3557}
+\definecolor{TealDeep}{HTML}{2A6F7F}
+\definecolor{RustRed}{HTML}{A63A2B}
+\definecolor{OchreGold}{HTML}{9A6515}
+\definecolor{PaperTint}{HTML}{F7F5EF}
+\definecolor{RuleGray}{HTML}{C8C2B4}
+\definecolor{TextMuted}{HTML}{55524B}
+\definecolor{CodeBg}{HTML}{F5F3EC}
+
+% --- Vietnamese document labels ---
+\renewcommand{\contentsname}{Mục lục}
+\renewcommand{\listfigurename}{Danh mục hình vẽ}
+\renewcommand{\listtablename}{Danh mục bảng biểu}
+\renewcommand{\chaptername}{Chương}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\bibname}{Tài liệu tham khảo}
+
+% --- Pure LaTeX chapter/section, caption, and header/footer styling ---
+\makeatletter
+\def\@makechapterhead#1{%
+  \vspace*{-4\p@}%
+  {\parindent \z@ \raggedright \normalfont
+    \ifnum \c@secnumdepth >\m@ne
+      {\normalsize\bfseries\color{NavyDark}\MakeUppercase{\@chapapp}\space \thechapter}%
+      \par\nobreak\vskip 2\p@
+    \fi
+    \interlinepenalty\@M
+    {\LARGE\bfseries\color{NavyDark}#1\par\nobreak}%
+    \vskip 3\p@
+    {\color{NavyDark}\hrule height 1pt}%
+    \vskip 11\p@
+  }}
+\def\@makeschapterhead#1{%
+  \vspace*{-4\p@}%
+  {\parindent \z@ \raggedright \normalfont
+    \interlinepenalty\@M
+    {\LARGE\bfseries\color{NavyDark}#1\par\nobreak}%
+    \vskip 3\p@
+    {\color{NavyDark}\hrule height 1pt}%
+    \vskip 11\p@
+  }}
+\renewcommand\section{\@startsection {section}{1}{\z@}%
+  {-2.6ex \@plus -0.8ex \@minus -.2ex}%
+  {1.2ex \@plus .2ex}%
+  {\normalfont\Large\bfseries\color{NavyDark}}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-2.0ex\@plus -0.6ex \@minus -.2ex}%
+  {0.9ex \@plus .2ex}%
+  {\normalfont\large\bfseries\color{TealDeep}}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}%
+  {-1.6ex\@plus -0.4ex \@minus -.2ex}%
+  {0.7ex \@plus .2ex}%
+  {\normalfont\normalsize\bfseries\color{NavyDark}}}
+
+\long\def\@makecaption#1#2{%
+  \vskip\abovecaptionskip
+  \sbox\@tempboxa{\small{\bfseries\color{NavyDark}#1:} #2}%
+  \ifdim \wd\@tempboxa >\hsize
+    \small{\bfseries\color{NavyDark}#1:} #2\par
+  \else
+    \global \@minipagefalse
+    \hb@xt@\hsize{\hfil\box\@tempboxa\hfil}%
+  \fi
+  \vskip\belowcaptionskip}
+
+\def\ps@scamshield{%
+  \def\@oddhead{\vbox{\hbox to \textwidth{\small\color{TextMuted}\textit{ScamShield --- Báo cáo Kỹ thuật Hệ thống AI Phát hiện Lừa đảo Tiếng Việt}\hfill\textit{Hackathon 2026}}\vskip 3pt{\color{RuleGray}\hrule height 0.4pt}}}%
+  \def\@evenhead{\@oddhead}%
+  \def\@oddfoot{\hfil\small\color{NavyDark}\thepage\hfil}%
+  \def\@evenfoot{\@oddfoot}%
+}
+\def\ps@plain{%
+  \def\@oddhead{}%
+  \def\@evenhead{}%
+  \def\@oddfoot{\hfil\small\color{NavyDark}\thepage\hfil}%
+  \def\@evenfoot{\@oddfoot}%
+}
+\makeatother
+\pagestyle{scamshield}
+\setlength{\headheight}{18pt}
+\setlength{\headsep}{16pt}
+
+% --- Custom callout boxes ---
+\newtcolorbox{techbox}[1]{
+  colback=PaperTint,
+  colframe=NavyDark,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title={#1},
+  boxrule=0.8pt,
+  arc=2pt,
+  left=9pt, right=9pt, top=6pt, bottom=6pt,
+  before skip=8pt, after skip=8pt
+}
+
+\newtcolorbox{warnbox}[1]{
+  colback=RustRed!4!white,
+  colframe=RustRed,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title={#1},
+  boxrule=0.8pt,
+  arc=2pt,
+  left=9pt, right=9pt, top=6pt, bottom=6pt,
+  before skip=8pt, after skip=8pt
+}
+
+% --- Code listings ---
+\lstset{
+  backgroundcolor=\color{CodeBg},
+  basicstyle=\ttfamily\footnotesize,
+  frame=single,
+  rulecolor=\color{RuleGray},
+  breaklines=true,
+  breakatwhitespace=true,
+  numbers=left,
+  numberstyle=\tiny\color{TextMuted},
+  numbersep=8pt,
+  tabsize=4,
+  showstringspaces=false,
+  xleftmargin=12pt,
+  xrightmargin=4pt,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+% --- Column helper for tabularx ---
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+\begin{document}
+
+% ==================== TITLE PAGE ====================
+\begin{titlepage}
+  \centering
+  \vspace*{0.6cm}
+  {\large\textsc{\color{TextMuted}HACKATHON 2026 --- DỰ ÁN SCAMSHIELD}}\\[0.3cm]
+  \rule{\textwidth}{1.5pt}\\[0.25cm]
+  {\small\color{TealDeep}\textbf{BÁO CÁO KỸ THUẬT CHUYÊN SÂU --- PHÂN HỆ TRÍ TUỆ NHÂN TẠO \& HỌC MÁY}}\\[0.2cm]
+  \rule{\textwidth}{0.6pt}
+
+  \vspace{1.8cm}
+  {\huge\bfseries\color{NavyDark}
+    XÂY DỰNG HỆ THỐNG AI PHÁT HIỆN TIN NHẮN\\[0.35cm]
+    LỪA ĐẢO TIẾNG VIỆT ĐA NGUỒN THỜI GIAN THỰC\\[0.35cm]
+    VỚI VISOBERT, ONNX VÀ TỔNG HỢP NOISY-OR
+  }
+
+  \vspace{1.0cm}
+  {\large\itshape\color{TextMuted}
+    Thiết kế quy trình dữ liệu chống rò rỉ, tiền xử lý chống lách, tinh chỉnh mô hình ngôn ngữ\\
+    mạng xã hội tiếng Việt, lượng tử hóa suy luận CPU và đồng bộ MLOps
+  }
+
+  \vspace{1.6cm}
+  \begin{tcolorbox}[
+    width=0.92\textwidth,
+    colback=PaperTint,
+    colframe=NavyDark,
+    boxrule=0.8pt,
+    arc=2pt,
+    left=14pt, right=14pt, top=10pt, bottom=10pt
+  ]
+    \small
+    \begin{tabularx}{\linewidth}{@{}l L@{}}
+      \textbf{Hệ thống:} & ScamShield (Chrome Extension + FastAPI Server + Offline ML Pipeline) \\
+      \textbf{Phạm vi báo cáo:} & Phân hệ Dữ liệu, Tiền xử lý, Huấn luyện, Đánh giá, ONNX \& Tích hợp Fusion \\
+      \textbf{Mô hình cốt lõi:} & \texttt{uitnlp/visobert} (XLM-RoBERTa 12 tầng) \& Baseline TF-IDF (Char+Word) + LogReg \\
+      \textbf{Kho lưu trữ mô hình:} & Hugging Face Hub (\texttt{morex3/scamshield-vi-model}) \\
+      \textbf{Kết quả tiêu biểu:} & Test khóa sạch ($N=323$): Baseline v3 $F_1 = 0.9412$ (HardNeg FPR $0.97\%$);\\
+                                   & Validation cố định ($N=320$): viSoBERT v4 (Epoch 2) $F_1 = 0.9600$ ($94.1\%$ Prec.) \\
+      \textbf{Ngày lập báo cáo:} & 12 tháng 12 năm 2026 \\
+    \end{tabularx}
+  \end{tcolorbox}
+
+  \vfill
+  \rule{0.6\textwidth}{0.5pt}\\[0.3cm]
+  {\normalsize\textbf{Nhóm Phát triển Mô hình AI (Phân hệ ML)} --- Dự án ScamShield}\\
+  {\small\color{TextMuted}Tài liệu biên soạn từ số liệu thực nghiệm và mã nguồn kiểm chứng của dự án}
+  \vspace*{0.5cm}
+\end{titlepage}
+
+% ==================== FRONT MATTER ====================
+\pagenumbering{roman}
+\input{sections/00_abstract}
+
+\clearpage
+{\small\tableofcontents}
+\clearpage
+\listoffigures
+\vspace{0.8cm}
+{\let\clearpage\relax\let\cleardoublepage\relax\listoftables}
+
+% ==================== MAIN CHAPTERS ====================
+\clearpage
+\pagenumbering{arabic}
+
+\input{sections/01_overview}
+\input{sections/02_data}
+\input{sections/03_preprocess}
+\input{sections/04_models_fusion}
+\input{sections/05_onnx_mlops}
+\input{sections/06_experiments}
+\input{sections/07_conclusion_appendix}
+
+\end{document}

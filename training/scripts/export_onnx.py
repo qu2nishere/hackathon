@@ -7,9 +7,14 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+import os
 import shutil
 import time
 from pathlib import Path
+
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("USE_TORCH", "1")
 
 import numpy as np
 import onnxruntime as ort

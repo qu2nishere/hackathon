@@ -1,0 +1,133 @@
+\chapter{Tổng quan bài toán và Kiến trúc Hệ thống AI}
+
+\section{Bối cảnh và động lực nghiên cứu}
+
+Trong những năm gần đây, lừa đảo trực tuyến qua các nền tảng nhắn tin tức thời tại Việt Nam như Zalo, Facebook Messenger, Telegram, Discord và tin nhắn SMS diễn biến ngày càng phức tạp. Thay vì chỉ phát tán tin nhắn rác mang tính quảng cáo đơn thuần, kẻ gian đã chuyển sang các kịch bản thao túng tâm lý tinh vi, kết hợp giữa giả mạo tổ chức uy tín (ngân hàng, cơ quan công an, đơn vị vận chuyển), mạo danh tài khoản người quen bị chiếm quyền, dụ dỗ việc nhẹ lương cao và phát tán đường dẫn đăng nhập giả mạo (phishing) hoặc tệp cài đặt mã độc (\texttt{.apk}).
+
+Điểm khó đặc thù của bài toán phát hiện tin nhắn lừa đảo tiếng Việt nằm ở bốn thách thức đồng thời:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Biến thể ngôn ngữ mạng xã hội:} Người dùng và kẻ lừa đảo thường xuyên sử dụng tiếng Việt không dấu, viết tắt/teencode (\texttt{ck}, \texttt{stk}, \texttt{ko}, \texttt{ctv}, \texttt{ib}), trộn lẫn ký tự số hoặc sai chính tả tự nhiên.
+  \item \textbf{Kỹ thuật lách bộ lọc chủ đích (Adversarial Evasion):} Kẻ gian chèn ký tự vô hình (\emph{zero-width space}), dùng chữ toàn chiều rộng (\emph{full-width}) hoặc thay thế ký tự Latin bằng chữ Cyrillic/Greek trông giống hệt nhau để vượt qua bộ lọc từ khóa.
+  \item \textbf{Biên giới mờ với tin bình thường khó (Hard Negatives):} Nhiều tin nhắn hoàn toàn hợp pháp lại chứa đúng các từ khóa đặc trưng của tin lừa đảo, chẳng hạn thông báo biến động số dư ngân hàng, tin nhắn gửi mã OTP kèm khuyến cáo ``không chia sẻ cho ai'', hoặc tin nhắn bạn bè mượn/trả tiền hàng ngày. Nếu hệ thống báo nhầm thường xuyên ở nhóm này, người dùng sẽ nhanh chóng mất niềm tin và tắt công cụ bảo vệ.
+  \item \textbf{Ràng buộc triển khai thực tế và quyền riêng tư:} Hệ thống phải phản hồi gần như tức thời trên tài nguyên CPU chi phí thấp (mục tiêu $\le 800\text{ ms}$ với văn bản và liên kết), đồng thời bảo đảm tuyệt đối không lưu trữ hay ghi nhật ký nội dung hội thoại cá nhân của người dùng.
+\end{itemize}
+
+\section{Định nghĩa bài toán và phân loại thủ đoạn}
+
+Về mặt học máy, bài toán cốt lõi của phân hệ AI là \textbf{phân loại nhị phân} (mục tiêu ưu tiên P0): cho một chuỗi văn bản tin nhắn $x$ (hoặc văn bản trích xuất bằng OCR từ ảnh chụp màn hình), mô hình cần ước lượng xác suất hậu nghiệm:
+\begin{equation}
+  p_{\text{text}}(x) = P(y = 1 \mid x) \in [0, 1],
+\end{equation}
+trong đó $y = 1$ biểu thị tin nhắn có \emph{ý đồ lừa đảo} (chiếm đoạt tiền, tài khoản, thông tin nhạy cảm hoặc dụ truy cập liên kết độc hại) và $y = 0$ biểu thị tin nhắn bình thường (bao gồm cả tin quảng cáo hợp pháp không mang ý đồ lừa đảo).
+
+Bên cạnh nhãn nhị phân, hệ thống phân chia các tin nhắn lừa đảo thành $12$ nhóm thủ đoạn cụ thể (cùng nhãn \texttt{none} cho tin bình thường) nhằm cung cấp khuyến nghị hành động sát ngữ cảnh cho người dùng (Bảng~\ref{tab:scam-categories}). Trong phạm vi 22 giờ hackathon, nhóm chủ động áp dụng chiến lược thực dụng: mô hình học máy tập trung tối ưu đầu phân loại nhị phân để đạt độ chính xác cao nhất trên dữ liệu cỡ nhỏ, còn nhãn loại thủ đoạn (\texttt{category}) và lời khuyên cụ thể được suy diễn kết hợp từ hệ thống luật chuyên gia phía máy chủ và bộ kiểm tra đường dẫn.
+
+\begin{table}[htbp]
+\centering
+\caption{Danh mục 12 nhóm thủ đoạn lừa đảo mục tiêu trong hệ thống ScamShield.}
+\label{tab:scam-categories}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.9cm} p{3.6cm} L@{}}
+\toprule
+\textbf{Mã \texttt{category}} & \textbf{Tên hiển thị} & \textbf{Dấu hiệu đặc trưng điển hình} \\
+\midrule
+\texttt{fake\_job} & Tuyển dụng giả & Tuyển CTV làm nhiệm vụ online, hoa hồng cao, yêu cầu nạp tiền/đặt cọc trước. \\
+\texttt{impersonation\_bank} & Giả danh ngân hàng & Báo tài khoản sắp bị khóa, yêu cầu xác minh qua tên miền giả hoặc xin OTP. \\
+\texttt{impersonation\_authority} & Giả danh cơ quan chức năng & Mạo danh công an, viện kiểm sát, thuế; đe dọa liên quan vụ án, cấm tiết lộ. \\
+\texttt{impersonation\_delivery} & Giả danh giao hàng & Báo đơn hàng lỗi địa chỉ, đòi phí giao lại hoặc bấm link xác nhận ngoài ứng dụng. \\
+\texttt{phishing\_account} & Đánh cắp tài khoản & Xin mã OTP/mật khẩu, rủ đăng nhập link lạ để bình chọn hoặc nhận quà. \\
+\texttt{borrow\_money} & Mượn tiền giả danh & Giả tài khoản người quen nhắn mượn tiền gấp, né gọi điện xác minh. \\
+\texttt{prize\_scam} & Trúng thưởng giả & Báo trúng xe, điện thoại, yêu cầu đóng phí hồ sơ/thuế để nhận quà. \\
+\texttt{investment} & Lừa đảo đầu tư & Mời tham gia sàn coin/forex/nhóm kéo lãi, cam kết lợi nhuận phi lý. \\
+\texttt{loan\_scam} & Cho vay lừa đảo & Vay nhanh không thế chấp lãi suất $0\%$, yêu cầu kết bạn riêng và đóng phí trước. \\
+\texttt{shopping} & Mua bán lừa đảo & Yêu cầu thanh toán/chuyển cọc trước bất thường hoặc giao dịch ngoài sàn uy tín. \\
+\texttt{romance} & Lừa đảo tình cảm & Tạo quan hệ tình cảm rồi dẫn dụ chuyển tiền, nhận quà quốc tế hoặc đầu tư. \\
+\texttt{other\_scam} & Lừa đảo khác & Cờ bạc đổi thưởng, các chiêu trò chiếm đoạt không thuộc 11 nhóm trên. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Kiến trúc tổng thể: Client mỏng --- Server quyết định}
+
+ScamShield áp dụng kiến trúc \textbf{Client mỏng --- Server quyết định} theo tài liệu quyết định kiến trúc ADR-004. Tiện ích Chrome Extension (xây dựng bằng WXT, TypeScript và React) tuyệt đối \emph{không} chứa từ khóa lọc, không chạy biểu thức chính quy chấm điểm và không thực hiện tiền xử lý văn bản. Extension chỉ trích xuất văn bản gốc, danh sách thẻ liên kết (\texttt{href}) và ảnh (nếu người dùng bật phân tích ảnh), sau đó gửi qua API \texttt{POST /v1/analyze} tới máy chủ FastAPI. Thiết kế này mang lại ba lợi ích then chốt: (i) đồng bộ hóa tức thời mọi bản cập nhật mô hình và luật mà không phải chờ duyệt lại Chrome Web Store; (ii) ngăn kẻ gian đọc ngược mã nguồn Extension để tìm từ khóa né lọc; và (iii) giữ Extension nhẹ, mượt trên bốn nền tảng web chat (Zalo, Messenger, Telegram, Discord).
+
+Luồng xử lý đa kênh tại máy chủ được minh họa trong Hình~\ref{fig:system-arch}. Văn bản gốc được đưa qua bước chuẩn hóa chống lách (\texttt{normalize\_text}) trước khi rẽ vào bốn nhánh song song: phân loại văn bản AI (\texttt{TextClassifier}), đánh giá $12$ luật dấu hiệu (\texttt{rules.py}), kiểm tra uy tín đường dẫn (\texttt{url\_checker.py}, gồm cả trích xuất link dạng văn bản và mở rộng link rút gọn chống SSRF), và phân tích ảnh (giải mã mã QR + nhận dạng chữ OCR tiếng Việt rồi đưa lại qua mô hình văn bản). Kết quả từ mọi kênh hội tụ tại bộ tổng hợp \texttt{fusion.py} để tính điểm rủi ro cuối cùng \texttt{risk\_score}, phân mức cảnh báo (\texttt{safe} / \texttt{suspicious} / \texttt{dangerous}), trích xuất tối đa $5$ lý do dễ hiểu và lời khuyên tiếng Việt.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.65cm and 0.9cm,
+  box/.style={draw=NavyDark, fill=PaperTint, rounded corners=2pt, minimum height=0.85cm, align=center, font=\footnotesize\bfseries, inner sep=5pt},
+  proc/.style={draw=TealDeep, fill=TealDeep!7!white, rounded corners=2pt, minimum height=0.85cm, align=center, font=\footnotesize, inner sep=5pt},
+  fuse/.style={draw=RustRed, fill=RustRed!8!white, rounded corners=2pt, minimum height=0.95cm, align=center, font=\footnotesize\bfseries, inner sep=6pt},
+  arr/.style={-{Stealth[length=2.4mm]}, thick, color=NavyDark}
+]
+  % Input client
+  \node[box, minimum width=2.4cm] (ext) {Chrome Extension\\(Client mỏng)};
+  \node[proc, right=0.8cm of ext, minimum width=2.5cm] (norm) {\texttt{normalize\_text}\\(NFKC + chống lách)};
+
+  % Four parallel branches
+  \node[proc, above right=0.95cm and 0.95cm of norm, minimum width=3.3cm] (textai) {\texttt{clean\_text} $\to$ \textbf{Text AI}\\(ViSoBERT ONNX / Baseline)};
+  \node[proc, right=0.95cm of norm, yshift=0.32cm, minimum width=3.3cm] (rules) {\textbf{Luật chuyên gia}\\(\texttt{rules.py} --- 12 luật)};
+  \node[proc, right=0.95cm of norm, yshift=-0.75cm, minimum width=3.3cm] (url) {\textbf{URL Checker}\\(Blacklist, Typosquat, WHOIS)};
+  \node[proc, below right=1.15cm and 0.95cm of norm, minimum width=3.3cm] (ocr) {\textbf{Ảnh: QR + OCR}\\(VietOCR $\to$ Text AI \& Rules)};
+
+  % Fusion & output
+  \node[fuse, right=1.0cm of rules, yshift=-0.45cm, minimum width=2.8cm] (fusion) {\textbf{Noisy-OR Fusion}\\(\texttt{fusion.py})\\$\text{risk\_score} \in [0,1]$};
+  \node[box, below=0.8cm of fusion, minimum width=2.8cm] (resp) {Phản hồi JSON\\Mức độ + Lý do +\\Lời khuyên TV};
+
+  % Offline training box
+  \node[draw=OchreGold, dashed, fill=OchreGold!6!white, rounded corners=2pt, above=0.65cm of textai, minimum width=6.2cm, align=center, font=\scriptsize] (offline) {\textbf{Huấn luyện ngoại tuyến (Offline ML Pipeline)}\\Dữ liệu sạch $\to$ Train GPU $\to$ ONNX INT8/FP32 $\to$ Hugging Face Hub (\texttt{morex3/scamshield-vi-model})};
+
+  % Arrows
+  \draw[arr] (ext) -- (norm);
+  \draw[arr] (norm.east) -- ++(0.35,0) |- (textai.west);
+  \draw[arr] (norm.east) -- ++(0.35,0) |- (rules.west);
+  \draw[arr] (norm.east) -- ++(0.35,0) |- (url.west);
+  \draw[arr] (norm.east) -- ++(0.35,0) |- (ocr.west);
+
+  \draw[arr] (textai.east) -- ++(0.35,0) |- (fusion.west);
+  \draw[arr] (rules.east) -- ++(0.35,0) |- (fusion.west);
+  \draw[arr] (url.east) -- ++(0.35,0) |- (fusion.west);
+  \draw[arr] (ocr.east) -- ++(0.35,0) |- (fusion.west);
+  \draw[arr] (fusion) -- (resp);
+  \draw[arr, dashed, color=OchreGold] (offline.south) -- (textai.north);
+\end{tikzpicture}
+\caption{Kiến trúc tổng thể phân hệ AI và luồng suy luận đa kênh của ScamShield (theo ADR-004).}
+\label{fig:system-arch}
+\end{figure}
+
+\section{Cơ sở khoa học và lựa chọn công nghệ}
+
+Thay vì sao chép nguyên mẫu một nghiên cứu đơn lẻ khó triển khai trên hạ tầng thực tế, phân hệ AI của ScamShield được thiết kế theo hướng \emph{kỹ thuật thực dụng có nền tảng khoa học}, ghép nối năm thành phần đã được kiểm chứng trong cộng đồng học máy:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Mô hình ngôn ngữ mạng xã hội tiếng Việt --- ViSoBERT (EMNLP 2023):} Được phát triển bởi nhóm UIT NLP trên nền kiến trúc XLM-RoBERTa (Conneau et al., ACL 2020) và tiền huấn luyện trên kho văn bản mạng xã hội tiếng Việt (Facebook, TikTok, YouTube). Khác với PhoBERT (vốn huấn luyện trên báo chí/Wikipedia và yêu cầu tách từ bằng \texttt{pyvi}/\texttt{underthesea}), ViSoBERT dùng bộ tách từ SentencePiece trực tiếp trên văn bản thô, chịu lỗi chính tả, teencode và tiếng Việt không dấu vượt trội.
+  \item \textbf{Mô hình nền tảng đối chứng --- TF-IDF ký tự + từ kết hợp Logistic Regression:} Được chứng minh là đường cơ sở (baseline) cực kỳ mạnh và bền vững cho phân loại tin nhắn ngắn / SMS spam (Almeida et al., 2011). Việc ghép đặc trưng \texttt{char\_wb} $n$-gram $(2,5)$ với \texttt{word} $n$-gram $(1,2)$ giúp mô hình nắm bắt đồng thời cụm từ nghiệp vụ lẫn các biến thể cố tình viết sai ký tự.
+  \item \textbf{Nén mô hình suy luận CPU --- Lượng tử hóa động ONNX INT8:} Lấy cảm hứng từ hướng nghiên cứu lượng tử hóa 8-bit cho Transformer (Q8BERT --- Zafrir et al., 2019), áp dụng lượng tử hóa động \texttt{per-channel QUInt8} chọn lọc trên các lớp nhân ma trận (\texttt{MatMul}) của bộ mã hóa, giúp giảm dung lượng tệp gần $3\times$ và chạy mượt trên CPU phổ thông.
+  \item \textbf{Tổng hợp bằng chứng đa nguồn --- Mô hình Noisy-OR (Pearl, 1988):} Cung cấp cơ chế kết hợp xác suất giải thích được cho nhiều kênh bằng chứng độc lập (văn bản, ảnh OCR, URL, luật), đảm bảo điểm rủi ro bị chặn chặt trong $[0, 1]$ và tự động tăng mạnh khi chỉ cần một kênh phát hiện tín hiệu nguy hiểm rõ ràng.
+  \item \textbf{Kỷ luật thực nghiệm chống rò rỉ dữ liệu:} Áp dụng đầy đủ các khuyến nghị về tính tái lập và chống data leakage trong học máy thực nghiệm (Kapoor \& Narayanan, 2023), gồm khóa tập kiểm thử chỉ đánh giá một lần, chia tập theo nhóm gần trùng lặp (\texttt{group\_id}), tách dữ liệu tổng hợp ra khỏi tập đánh giá và báo cáo khoảng tin cậy $95\%$.
+\end{enumerate}
+
+\section{Yêu cầu phi chức năng và chỉ tiêu thành công}
+
+Bảng~\ref{tab:nfr-targets} tổng hợp các mục tiêu kỹ thuật chính của phân hệ AI nhằm dẫn hướng mọi quyết định thiết kế trong các chương tiếp theo.
+
+\begin{table}[htbp]
+\centering
+\caption{Các chỉ tiêu chất lượng và ràng buộc triển khai của phân hệ AI.}
+\label{tab:nfr-targets}
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.3cm} p{3.8cm} L@{}}
+\toprule
+\textbf{Hạng mục} & \textbf{Chỉ tiêu mục tiêu} & \textbf{Ghi chú kiểm chứng} \\
+\midrule
+Hiệu năng phân loại chính & $F_1 \ge 0.85$, Prec $\ge 0.85$, Rec $\ge 0.85$ & Đo trên tập \texttt{val} và \texttt{test} sạch ($0\%$ dữ liệu tổng hợp). \\
+Chống báo nhầm (Hard Neg.) & $\text{FPR}_{\text{HN}}$ thấp nhất có thể & Đo riêng trên nhóm \texttt{is\_hard\_negative=1} ở cả ngưỡng $0.50$ và fusion $0.40$/$0.75$. \\
+Bền vững không dấu & $F_1$ không dấu $\ge 0.85$ & Đánh giá bằng cách xóa toàn bộ dấu tiếng Việt trên tập \texttt{val}/\texttt{test}. \\
+Độ tương đương ONNX & $\max |\hat{p}_{\text{ONNX}} - \hat{p}_{\text{PT}}| < 0.02$ & Kiểm tra trên $100$ mẫu \texttt{val}; nếu INT8 vượt ngưỡng, giữ sẵn FP32 ($0.0$). \\
+Độ trễ suy luận CPU & $\le 800\text{ ms}$ (text + URL) & Mục tiêu riêng mô hình văn bản $< 250\text{ ms}$ trên CPU 2 luồng. \\
+Quyền riêng tư dữ liệu & $0$ log nội dung thô & Ẩn danh trước khi lưu dữ liệu train; máy chủ chỉ ghi log tên miền và điểm số. \\
+\bottomrule
+\end{tabularx}
+\end{table}

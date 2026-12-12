@@ -1,0 +1,121 @@
+\chapter{Kỹ thuật Dữ liệu, Gán nhãn và Chống Rò rỉ}
+
+Trong bài toán phát hiện lừa đảo tiếng Việt với ngân sách thời gian 22 giờ, chất lượng dữ liệu và kỷ luật chia tập quyết định phần lớn độ tin cậy của mô hình ngoài thực tế. Chương này trình bày chi tiết nguồn dữ liệu, quy chuẩn gán nhãn, phân tích khám phá dữ liệu (EDA) qua bốn vòng lặp tinh chỉnh và cơ chế bốn lớp ngăn chặn rò rỉ dữ liệu.
+
+\section{Chiến lược thu thập nguồn dữ liệu và ẩn danh hóa}
+
+Do mục tiêu $3{,}000$ mẫu gán nhãn thủ công hoàn toàn trong 22 giờ là không khả thi, nhóm thiết kế chiến lược kết hợp đa nguồn có kiểm soát bản quyền và chất lượng:
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Bộ dữ liệu SMS thực tế có bản quyền mở (\texttt{public\_dataset}):} Khởi đầu từ kho \texttt{vietnamese\_sms\_dataset} (giấy phép \textbf{CC BY 4.0}, gồm $2{,}991$ tin SMS tiếng Việt thật có sự đồng ý của người cung cấp; sau lọc trùng còn khoảng $2{,}550$ tin). Tuy nhiên, nhãn $1$ gốc của bộ này gộp chung ``rác quảng cáo'' và ``lừa đảo'', do đó toàn bộ các tin nhãn $1$ đều được đội ngũ đọc lại thủ công theo quy chuẩn ScamShield để tách tin quảng cáo hợp pháp về nhãn $0$ (\texttt{is\_hard\_negative=1}) và gán đúng mã \texttt{category}.
+  \item \textbf{Nguồn báo chí và cảnh báo chính thống (\texttt{news}, \texttt{bank\_warning}):} Trích nguyên văn các mẫu tin nhắn lừa đảo từ chuyên đề phòng chống lừa đảo của Báo Nhân Dân, tài liệu cảnh báo của các ngân hàng (Eximbank, MSB, Vietcombank) và cơ quan công an. Các bài viết chỉ mô tả thủ đoạn mà không trích nguyên văn được quy định không ghi nguồn \texttt{news}.
+  \item \textbf{Tin nhắn cộng đồng (\texttt{community}):} Thu thập có sự đồng ý từ tin nhắn chờ Messenger, tin người lạ Zalo, hội thoại học tập và giao dịch đời thường.
+  \item \textbf{Tăng cường dữ liệu có kiểm soát (\texttt{synthetic}):} Sinh biến thể từ các mẫu \emph{thuộc tập huấn luyện} nhằm phủ đều các nhóm lừa đảo còn mỏng (giả công an, mượn tiền, tuyển CTV chat, đầu tư) và bổ sung cặp tin bình thường khó tương ứng để chống học vẹt từ khóa.
+\end{enumerate}
+
+\begin{techbox}{Nguyên tắc quyền riêng tư và ẩn danh hóa dữ liệu}
+Mọi tin nhắn cá nhân trước khi đưa vào bảng tổng hợp đều phải trải qua bước ẩn danh thủ công: thay tên riêng bằng tên giả, thay số điện thoại và số tài khoản thật bằng chuỗi giả cùng độ dài (hoặc mã giữ chỗ), giữ nguyên tên miền lừa đảo ở dạng chữ để phục vụ kiểm thử. Tuyệt đối không đưa 10 tin mẫu kịch bản demo (Phụ lục A của đặc tả) vào bất kỳ tập dữ liệu nào, và không đưa tệp dữ liệu thô chưa xử lý (\texttt{training/data/raw/}) lên kho lưu trữ GitHub.
+\end{techbox}
+
+\section{Lược đồ dữ liệu và quy trình gán nhãn 3 câu hỏi}
+
+Mỗi mẫu dữ liệu được chuẩn hóa theo lược đồ $13$ cột UTF-8 CSV (mở rộng từ $9$ cột gốc của đặc tả mục 9.3 với bốn cột quản trị chất lượng: \texttt{source\_url}, \texttt{needs\_review}, \texttt{group\_id} và \texttt{train\_only}), trình bày trong Bảng~\ref{tab:csv-schema}.
+
+\begin{table}[htbp]
+\centering
+\caption{Lược đồ chuẩn hóa dữ liệu huấn luyện và kiểm thử (\texttt{training/data/processed/*.csv}).}
+\label{tab:csv-schema}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.1cm} p{1.8cm} p{2.0cm} L@{}}
+\toprule
+\textbf{Tên cột} & \textbf{Kiểu} & \textbf{Nguồn điền} & \textbf{Ý nghĩa và ràng buộc hợp lệ} \\
+\midrule
+\texttt{id} & string & Script & Định danh ổn định dạng \texttt{msg\_<sha1[:12]>} từ văn bản đã làm sạch. \\
+\texttt{text} & string & Người & Nội dung tin nhắn gốc đã ẩn danh (giữ teencode, lỗi chính tả, không dấu). \\
+\texttt{label} & int & Người & $1 = \text{scam}$ (lừa đảo), $0 = \text{normal}$ (bình thường). \\
+\texttt{category} & string & Người & Một trong 12 mã lừa đảo (Bảng~\ref{tab:scam-categories}); bắt buộc là \texttt{none} nếu \texttt{label=0}. \\
+\texttt{source} & string & Người & \texttt{public\_dataset}, \texttt{news}, \texttt{community}, \texttt{bank\_warning}, \texttt{synthetic}, \texttt{team\_written}. \\
+\texttt{platform} & string & Người & \texttt{sms}, \texttt{zalo}, \texttt{messenger}, \texttt{telegram}, \texttt{discord}, \texttt{unknown}. \\
+\texttt{has\_link} & int & Script & $1$ nếu văn bản gốc chứa URL hoặc mã giữ chỗ liên kết, ngược lại $0$. \\
+\texttt{is\_hard\_negative} & int & Người & $1$ với tin \texttt{label=0} dễ gây nhầm (ngân hàng thật, OTP thật, chuyển tiền thật). \\
+\texttt{annotator} & string & Người & Người gán nhãn (\texttt{A}, \texttt{B} hoặc bản nháp \texttt{AI-nhap}). \\
+\texttt{source\_url} & string & Người & Liên kết nguồn bài báo/dataset để truy xuất kiểm chứng. \\
+\texttt{needs\_review} & int & Người & $1$ nếu phân vân quá $15$ giây; bắt buộc xử lý về $0$ trước khi chia tập. \\
+\texttt{group\_id} & string & Script & Mã nhóm các tin gần trùng lặp để giữ nguyên nhóm khi chia tập. \\
+\texttt{train\_only} & int & Script & Cờ bảo vệ ép cứng các mẫu nháp/tổng hợp chỉ được phép vào \texttt{train}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Để đảm bảo tính nhất quán giữa những người gán nhãn (hướng tới hệ số đồng thuận Cohen's Kappa $\kappa \ge 0.80$ trên $100$ mẫu chung), tài liệu \texttt{LABELING\_GUIDE.md} quy định chặt \textbf{quy trình quyết định 3 câu hỏi} chỉ dựa trên nội dung văn bản (không suy đoán từ danh tính người gửi):
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Hành động dụ dỗ:} Tin nhắn có đòi hoặc dụ người nhận chuyển tiền, cung cấp OTP/mật khẩu/CCCD, bấm liên kết, cài ứng dụng hay liên hệ riêng không? Nếu \emph{không} và cũng không đe dọa/mạo danh $\Rightarrow$ gán \texttt{label = 0}.
+  \item \textbf{Dấu hiệu gian dối:} Tin nhắn có dấu hiệu mạo danh tổ chức, liên kết không chính thức, hứa hẹn lợi nhuận phi lý, thu phí trước để nhận tiền/quà/việc, đe dọa hối thúc hoặc yêu cầu giữ bí mật không? \emph{Có} $\Rightarrow$ \texttt{label = 1}; \emph{Không} $\Rightarrow$ \texttt{label = 0}.
+  \item \textbf{Xử lý ca biên:} Nếu phân vân quá $15$ giây $\Rightarrow$ đánh dấu \texttt{needs\_review = 1} để hai người hội ý cuối buổi; nếu vẫn không thống nhất thì loại bỏ khỏi tập dữ liệu. Với tin khớp nhiều thủ đoạn, ưu tiên gán \texttt{category} theo \emph{bên bị mạo danh} trước rồi mới đến thủ đoạn (ví dụ giả ngân hàng xin OTP là \texttt{impersonation\_bank}, xin OTP không mạo danh ai là \texttt{phishing\_account}).
+\end{enumerate}
+
+\section{Phân tích khám phá dữ liệu (EDA) qua 4 phiên bản}
+
+Bộ dữ liệu huấn luyện của ScamShield tiến hóa qua bốn vòng lặp có chủ đích (\texttt{train\_v1} $\to$ \texttt{train\_v4}), trong khi hai tập đánh giá \texttt{val.csv} ($320$ mẫu) và \texttt{test.csv} ($323$ mẫu) được \textbf{cố định hoàn toàn} xuyên suốt quá trình thí nghiệm để mọi chỉ số giữa các phiên bản có thể so sánh trực tiếp và công bằng. Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:dataset-evolution} tổng hợp đầy đủ quy mô và cơ cấu các tập dữ liệu.
+
+\begin{table}[htbp]
+\centering
+\caption{Thống kê chi tiết các phiên bản tập dữ liệu trong \texttt{training/data/processed/}.}
+\label{tab:dataset-evolution}
+\small
+\begin{tabularx}{\textwidth}{@{}l r r r r r r r@{}}
+\toprule
+\textbf{Tập dữ liệu} & \textbf{Tổng} & \textbf{Thực tế} & \textbf{Synthetic} & \textbf{\% Syn.} & \textbf{Scam} & \textbf{Normal} & \textbf{Hard Neg.} \\
+\midrule
+\texttt{train.csv} (v1) & 2,176 & 1,921 & 255 & 11.7\% & 645 & 1,531 & 1,032 \\
+\texttt{train\_v2.csv} (v2) & 2,304 & 1,921 & 383 & 16.6\% & 645 & 1,659 & 1,160 \\
+\texttt{train\_v3.csv} (v3) & 2,280 & 1,603 & 677 & 29.7\% & 903 & 1,377 & 930 \\
+\texttt{train\_v4.csv} (v4) & 2,962 & 1,921 & 1,041 & 35.1\% & 870 & 2,092 & 1,220 \\
+\midrule
+\texttt{val.csv} (cố định) & 320 & 320 & 0 & 0.0\% & 49 & 271 & 203 \\
+\texttt{test.csv} (khóa sạch) & 323 & 323 & 0 & 0.0\% & 49 & 274 & 206 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig1_dataset_evolution.png}
+  \caption{Tiến hóa quy mô, tỉ lệ dữ liệu thực tế/tổng hợp và cơ cấu nhãn Hard Negative qua 4 vòng dữ liệu.}
+  \label{fig:dataset-evolution}
+\end{figure}
+
+Ba nhận xét định lượng quan trọng rút ra từ Bảng~\ref{tab:dataset-evolution} và Hình~\ref{fig:category-eda}:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+  \item \textbf{Kiểm soát nghiêm ngặt trần dữ liệu tổng hợp:} Dù tăng quy mô ở \texttt{train\_v4} lên $2{,}962$ mẫu, tỉ lệ \texttt{synthetic} đạt $35.1\%$ --- vẫn nằm dưới ngưỡng giới hạn an toàn $40\%$ đã đặt ra trong kế hoạch để tránh hiện tượng mô hình học lệch văn phong do AI sinh. Cả \texttt{val} và \texttt{test} duy trì tuyệt đối $0\%$ dữ liệu tổng hợp.
+  \item \textbf{Tỉ trọng Hard Negative rất cao:} Nhóm tin bình thường khó chiếm tới $63.4\%$ trong \texttt{val} ($203/320$) và $63.8\%$ trong \texttt{test} ($206/323$). Đây là bài kiểm tra khắc nghiệt, phản ánh sát thực tế hộp thư tiếng Việt chứa nhiều thông báo ngân hàng, nhà mạng và tin nhắn giao dịch thật.
+  \item \textbf{Độ dài văn bản và độ phủ \texttt{max\_length = 256}:} Hình~\ref{fig:category-eda}(b) cho thấy trung vị độ dài tin nhắn ở mức $28$ từ (\texttt{train\_v4}), $39$ từ (\texttt{val}) và $38$ từ (\texttt{test}); bách phân vị thứ $95$ (P95) lần lượt là $68$, $83$ và $82$ từ (tối đa $180$ từ trong \texttt{test}). Với bộ tách từ SentencePiece của ViSoBERT (trung bình $\approx 1.25$--$1.4$ subword/từ tiếng Việt), giới hạn \texttt{max\_length = 256} bao phủ trọn vẹn hơn $99\%$ mẫu mà không bị cắt cụt thông tin cuối câu (nơi thường chứa liên kết hoặc yêu cầu chuyển tiền).
+  \item \textbf{Lệch miền nền tảng (Domain Skew SMS vs Chat):} Do nguồn dữ liệu thật mở lớn nhất là \texttt{vietnamese\_sms\_dataset}, tin nhắn SMS chiếm $63.9\%$ trong \texttt{train\_v4} ($1{,}894/2{,}962$), $97.2\%$ trong \texttt{val} ($311/320$) và $99.1\%$ trong \texttt{test} ($320/323$). Đây là nguyên nhân chính khiến nhóm bổ sung các mẫu hội thoại Zalo, Messenger, Telegram, Discord trong \texttt{v3} và \texttt{v4}, đồng thời ghi nhận rõ giới hạn này trong Model Card (Chương~\ref{ch:experiments}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig2_category_length_eda.png}
+  \caption{Phân bố 12 nhóm thủ đoạn lừa đảo trong \texttt{train\_v4} (a) và phân bố độ dài tin nhắn theo số từ (b).}
+  \label{fig:category-eda}
+\end{figure}
+
+\section{Thuật toán làm sạch và chống rò rỉ dữ liệu 4 lớp}
+
+Để loại bỏ triệt để nguy cơ đánh giá ảo (data leakage) thường gặp ở các dự án phân loại văn bản cỡ nhỏ, hai script \texttt{training/scripts/clean.py} và \texttt{training/scripts/split.py} cưỡng chế trình tự xử lý nghiêm ngặt qua bốn lớp bảo vệ:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Lớp 1 --- Kiểm định lược đồ và loại trừ Phụ lục A:} Tự động loại bỏ dòng ví dụ từ \texttt{template.csv}, các dòng \texttt{needs\_review != 0}, văn bản ngắn hơn $3$ ký tự, nhãn không thuộc $\{0, 1\}$, và so khớp sau tiền xử lý để loại bỏ ngay lập tức bất kỳ tin nào trùng với $10$ câu kiểm thử demo trong Phụ lục A.
+  \item \textbf{Lớp 2 --- Khử trùng lặp chính xác theo thứ tự ưu tiên:} Khi hai mẫu có cùng chuỗi đã làm sạch \texttt{clean\_text}, hệ thống sắp xếp ưu tiên giữ bản dữ liệu \emph{thực tế} (\texttt{public\_dataset}, \texttt{news}, \texttt{community}) trước bản \texttt{synthetic}/\texttt{team\_written} nhằm tránh đánh mất mẫu thật.
+  \item \textbf{Lớp 3 --- Gom nhóm gần trùng lặp (\texttt{group\_id}) bằng TF-IDF + Union-Find:} Hai tin nhắn lừa đảo cùng một kịch bản nhưng chỉ đổi số tiền hoặc thêm vài từ đuôi sẽ có thể lọt sang hai tập khác nhau nếu chỉ khử trùng chính xác. Hệ thống biểu diễn mọi mẫu bằng vector TF-IDF char $n$-gram \texttt{char\_wb} $(3, 5)$, tính độ tương đồng cosin theo từng khối $1{,}000$ mẫu để tối ưu bộ nhớ:
+  \begin{equation}
+    \operatorname{sim}(x_i, x_j) = \frac{\mathbf{v}_i^\top \mathbf{v}_j}{\|\mathbf{v}_i\|_2 \|\mathbf{v}_j\|_2} \ge \tau \quad (\tau = 0.85),
+  \end{equation}
+  sau đó hợp nhất mọi cặp thỏa mãn bằng cấu trúc dữ liệu Disjoint Set Union (Union-Find có nén đường đi) để gán chung một \texttt{group\_id} cho toàn bộ thành phần liên thông.
+  \item \textbf{Lớp 4 --- Chia tập phân tầng theo nhóm và kiểm chứng bất biến:} Tập các nguồn \texttt{TRAIN\_ONLY\_SOURCES} $= \{\texttt{synthetic}, \texttt{team\_written}\}$ và các mẫu có cờ \texttt{train\_only = 1} được tách riêng ngay từ đầu. Chỉ các nhóm dữ liệu thực tế mới được phân tầng theo khóa $s \in \{\text{normal cơ bản}, \text{hard negative}, \text{scam}\}$ vào ba tập \texttt{train / val / test} với hạt giống cố định \texttt{random\_state = 42}. Bất kỳ mẫu tổng hợp nào chia sẻ \texttt{group\_id} với nhóm đã rơi vào \texttt{val}/\texttt{test} sẽ tự động bị loại bỏ. Cuối cùng, hàm \texttt{verify\_splits()} khẳng định (assert) đồng thời ba bất biến toán học:
+  \begin{align}
+    G_{\text{train}} \cap G_{\text{val}} = G_{\text{train}} \cap G_{\text{test}} = G_{\text{val}} \cap G_{\text{test}} &= \emptyset, \\
+    T_{\text{train}} \cap T_{\text{val}} = T_{\text{train}} \cap T_{\text{test}} = T_{\text{val}} \cap T_{\text{test}} &= \emptyset, \\
+    \left\{i \in \mathcal{D}_{\text{val}} \cup \mathcal{D}_{\text{test}} \mid \text{source}_i \in \{\texttt{synthetic}, \texttt{team\_written}\}\right\} &= \emptyset,
+  \end{align}
+  trong đó $G_S$ và $T_S$ lần lượt là tập mã \texttt{group\_id} và tập văn bản sau tiền xử lý của tập $S$. Kiểm toán trực tiếp trên các tập \texttt{train.csv}, \texttt{val.csv} và \texttt{test.csv} của dự án xác nhận số trùng lặp văn bản gốc, văn bản sạch và giao \texttt{group\_id} đều bằng \textbf{$0$}.
+\end{enumerate}

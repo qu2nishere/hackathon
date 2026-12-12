@@ -1,0 +1,37 @@
+\chapter*{Tóm tắt điều hành}
+\addcontentsline{toc}{chapter}{Tóm tắt điều hành}
+
+Tình trạng lừa đảo qua tin nhắn và mạng xã hội tại Việt Nam (Zalo, Messenger, Telegram, Discord, SMS) ngày càng tinh vi với nhiều kịch bản như tuyển cộng tác viên chốt đơn, giả danh ngân hàng gửi đường dẫn giả mạo, giả danh cơ quan công an đe dọa điều tra, chiếm đoạt mã OTP và chiếm quyền tài khoản người quen để hỏi mượn tiền gấp. Các giải pháp lọc từ khóa tĩnh truyền thống dễ bị vô hiệu hóa bởi ngôn ngữ mạng xã hội (teencode, viết không dấu, lỗi chính tả) hoặc các kỹ thuật lách lọc Unicode (ký tự vô hình, chữ Cyrillic/Greek giống chữ Latin), đồng thời thường gây tỉ lệ báo nhầm cao trên các tin nhắn bình thường có từ khóa nhạy cảm như thông báo biến động số dư ngân hàng hay tin chuyển khoản thật giữa bạn bè.
+
+Báo cáo này trình bày toàn diện quá trình thiết kế, triển khai và kiểm chứng thực nghiệm phân hệ Trí tuệ Nhân tạo (AI/ML) của hệ thống \textbf{ScamShield} trong khuôn khổ Hackathon 2026. Kiến trúc hệ thống tuân thủ nguyên tắc \emph{Client mỏng --- Server quyết định} (ADR-004): tiện ích mở rộng trình duyệt chỉ đọc nội dung tối thiểu và hiển thị cảnh báo, trong khi toàn bộ suy luận học máy, luật dấu hiệu, kiểm tra liên kết, OCR/QR và tổng hợp điểm rủi ro nằm tại máy chủ FastAPI, không lưu trữ hay ghi nhật ký nội dung tin nhắn người dùng.
+
+Các đóng góp kỹ thuật và kết quả thực nghiệm nổi bật của phân hệ AI gồm:
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+  \item \textbf{Quy trình dữ liệu kỷ luật và chống rò rỉ tuyệt đối:} Xây dựng bộ dữ liệu tiếng Việt qua bốn vòng lặp tinh chỉnh (\texttt{train\_v1} đến \texttt{train\_v4}, đạt $2{,}962$ mẫu huấn luyện), giữ sạch tuyệt đối tập kiểm định (\texttt{val.csv}, $320$ mẫu thật) và tập kiểm thử khóa (\texttt{test.csv}, $323$ mẫu thật) với $0\%$ dữ liệu tổng hợp, $0$ trùng lặp văn bản và $0$ rò rỉ nhóm \texttt{group\_id} (xây dựng bằng độ tương đồng cosin char $n$-gram với ngưỡng $\tau = 0.85$ kết hợp Union-Find).
+  \item \textbf{Tiền xử lý thống nhất chống lách (\texttt{PREPROCESS\_VERSION = 2}):} Dùng chung một nguồn chân lý duy nhất (\texttt{server/app/services/preprocess.py}) cho cả huấn luyện và suy luận, kết hợp chuẩn hóa NFKC, loại bỏ ký tự vô hình, gập ký tự giả mạo theo ngữ cảnh Latin, mặt nạ hóa thực thể theo thứ tự nghiêm ngặt và mở rộng từ điển teencode tiếng Việt.
+  \item \textbf{Mô hình song hành và tổng hợp đa nguồn Noisy-OR:} Huấn luyện song song mô hình nền tảng nhẹ \textbf{TF-IDF (char+word) + Logistic Regression} và mô hình ngôn ngữ chuyên biệt mạng xã hội tiếng Việt \textbf{ViSoBERT} (\texttt{uitnlp/visobert}), kết hợp $12$ luật chuyên gia và công thức tổng hợp Noisy-OR đã hiệu chỉnh trọng số ($W_{\text{TEXT}} = 0.85$, $T_{\text{SUSPICIOUS}} = 0.40$, $T_{\text{DANGEROUS}} = 0.75$).
+  \item \textbf{Xuất ONNX chính xác và kiểm chứng lượng tử hóa:} Khắc phục triệt để các lỗi thực tế khi xuất ONNX cho XLM-RoBERTa trên \texttt{transformers 5.x} và PyTorch 2.6 (đưa sai số FP32 về đúng $0.000000$), đồng thời lượng tử hóa \texttt{per-channel QUInt8} giảm dung lượng từ $372.36\text{ MB}$ xuống $128.21\text{ MB}$ với độ trễ CPU trung bình $105.5$--$126.7\text{ ms/tin}$ (đáp ứng dư ngưỡng SLA $\le 800\text{ ms}$).
+  \item \textbf{Kết quả thực nghiệm minh bạch:} Trên tập \texttt{test.csv} khóa sạch ($N=323$, có $206$ mẫu hard negative), \texttt{baseline\_v3} đạt $F_1 = 0.9412$ (Precision $0.9057$, Recall $0.9796 \pm 0.0396$, Hard Negative FPR chỉ $0.97\%$), còn \texttt{visobert\_v3} vượt trội ở khả năng chống mất dấu ($F_1$ không dấu $0.8679$ so với $0.8319$). Sau khi bổ sung dữ liệu \texttt{normal} và hard negative trong \texttt{train\_v4} trên \texttt{PREPROCESS\_VERSION = 2}, \texttt{visobert\_v4} đạt kỷ lục mới trên tập kiểm định tại Epoch 2 với $F_1 = 0.9600$ (Precision $0.9412$, Recall $0.9796$, chỉ còn $3$ ca báo nhầm trên $271$ tin bình thường).
+\end{enumerate}
+
+\vspace{0.6cm}
+\section*{Danh mục thuật ngữ và từ viết tắt}
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.2cm} L@{}}
+\toprule
+\textbf{Thuật ngữ} & \textbf{Giải thích trong phạm vi dự án ScamShield} \\
+\midrule
+ADR-004 & Quyết định kiến trúc số 004: \emph{Client mỏng, Server quyết định}. \\
+Confusables & Ký tự thuộc bảng chữ cái khác (Cyrillic, Greek) có hình dáng giống chữ Latin dùng để lách bộ lọc (ví dụ chữ ``О'' tiếng Nga thay chữ ``O'' Latin). \\
+FP / FN & False Positive (báo nhầm tin bình thường thành lừa đảo) / False Negative (bỏ sót tin lừa đảo). \\
+Hard Negative & Tin nhắn bình thường nhưng chứa từ khóa nhạy cảm dễ gây nhầm lẫn (biến động số dư ngân hàng, mã OTP thật, tin mượn/trả tiền giữa người quen). \\
+Noisy-OR & Mô hình xác suất kết hợp nhiều nguyên nhân/bằng chứng độc lập theo công thức $1 - \prod_i (1 - w_i p_i)$. \\
+ONNX / INT8 & Open Neural Network Exchange; lượng tử hóa động trọng số 8-bit nhằm giảm dung lượng và tăng tốc suy luận CPU. \\
+SLA & Service Level Agreement --- ngưỡng thời gian phản hồi mục tiêu ($\le 800\text{ ms}$ cho văn bản và liên kết, $\le 3\text{ s}$ cho ảnh OCR). \\
+TF-IDF & Term Frequency -- Inverse Document Frequency, biểu diễn văn bản dựa trên tần suất từ và chuỗi ký tự con ($n$-gram). \\
+ViSoBERT & Mô hình ngôn ngữ tiền huấn luyện cho tiếng Việt mạng xã hội (nhóm UIT NLP, EMNLP 2023), dựa trên kiến trúc XLM-RoBERTa. \\
+\bottomrule
+\end{tabularx}
+\end{table}

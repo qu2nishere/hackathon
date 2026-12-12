@@ -44,6 +44,66 @@ class ModelRegistry:
 
     def list_available(self) -> list[dict[str, str]]:
         models: list[dict[str, str]] = []
+        # Soft Ensemble v5 (label-smoothed viSoBERT v5 [T=1.0] + baseline_v5) at top
+        b5 = OUTPUTS_DIR / "baseline_v5" / "baseline.joblib"
+        v5_dir = OUTPUTS_DIR / "visobert_v5_onnx"
+        if b5.exists() and (v5_dir / "model.onnx").exists():
+            models.append(
+                {
+                    "id": "ensemble_v5_int8",
+                    "label": "ENSEMBLE v5 INT8 (0.50*viSoBERT_v5 + 0.50*baseline_v5)",
+                    "type": "ensemble",
+                    "onnx_dir": str(v5_dir),
+                    "onnx_file": str(v5_dir / "model.onnx"),
+                    "baseline_path": str(b5),
+                    "temperature": "1.0",
+                    "weight_viso": "0.50",
+                }
+            )
+        if b5.exists() and (v5_dir / "model_fp32.onnx").exists():
+            models.append(
+                {
+                    "id": "ensemble_v5_fp32",
+                    "label": "ENSEMBLE v5 FP32 (0.50*viSoBERT_v5 + 0.50*baseline_v5)",
+                    "type": "ensemble",
+                    "onnx_dir": str(v5_dir),
+                    "onnx_file": str(v5_dir / "model_fp32.onnx"),
+                    "baseline_path": str(b5),
+                    "temperature": "1.0",
+                    "weight_viso": "0.50",
+                }
+            )
+
+        # Soft Ensemble v4 (viSoBERT v4 calibrated T=3.0 + baseline_v4)
+        b4 = OUTPUTS_DIR / "baseline_v4" / "baseline.joblib"
+        v4_dir = OUTPUTS_DIR / "visobert_v4_onnx"
+        if b4.exists() and (v4_dir / "model.onnx").exists():
+            models.append(
+                {
+                    "id": "ensemble_v4_int8",
+                    "label": "ENSEMBLE v4 INT8 (0.50*viSoBERT[T=3] + 0.50*baseline_v4)",
+                    "type": "ensemble",
+                    "onnx_dir": str(v4_dir),
+                    "onnx_file": str(v4_dir / "model.onnx"),
+                    "baseline_path": str(b4),
+                    "temperature": "3.0",
+                    "weight_viso": "0.50",
+                }
+            )
+        if b4.exists() and (v4_dir / "model_fp32.onnx").exists():
+            models.append(
+                {
+                    "id": "ensemble_v4_fp32",
+                    "label": "ENSEMBLE v4 FP32 (0.50*viSoBERT[T=3] + 0.50*baseline_v4)",
+                    "type": "ensemble",
+                    "onnx_dir": str(v4_dir),
+                    "onnx_file": str(v4_dir / "model_fp32.onnx"),
+                    "baseline_path": str(b4),
+                    "temperature": "3.0",
+                    "weight_viso": "0.50",
+                }
+            )
+
         # Auto-discover all baseline.joblib models (newest version first)
         for p in sorted(OUTPUTS_DIR.glob("*/baseline.joblib"), reverse=True):
             name = p.parent.name
@@ -85,15 +145,31 @@ class ModelRegistry:
                 )
         return models
 
-    def predict(self, model_id: str, cleaned_text: str) -> tuple[float, float]:
-        """Return (scam_probability, latency_ms)."""
+    def predict(self, model_id: str, cleaned_text: str) -> tuple[float, float, dict[str, float] | None]:
+        """Return (scam_probability, latency_ms, optional breakdown)."""
         avail = {m["id"]: m for m in self.list_available()}
         if model_id not in avail:
             raise KeyError(f"Model not found: {model_id}")
         info = avail[model_id]
 
         if model_id not in self._cache:
-            if info["type"] == "joblib":
+            if info["type"] == "ensemble":
+                import onnxruntime as ort
+                from transformers import AutoTokenizer
+
+                mdir = Path(info["onnx_dir"])
+                try:
+                    tok = AutoTokenizer.from_pretrained(mdir)
+                except AttributeError:
+                    tok = AutoTokenizer.from_pretrained("uitnlp/visobert", local_files_only=True)
+                sess = ort.InferenceSession(str(info["onnx_file"]), providers=["CPUExecutionProvider"])
+                in_names = {i.name for i in sess.get_inputs()}
+                pipe = joblib.load(info["baseline_path"])
+                self._cache[model_id] = (
+                    "ensemble",
+                    (tok, sess, in_names, pipe, float(info["temperature"]), float(info["weight_viso"])),
+                )
+            elif info["type"] == "joblib":
                 self._cache[model_id] = ("joblib", joblib.load(info["path"]))
             elif info["type"] == "onnx":
                 import onnxruntime as ort
@@ -101,7 +177,10 @@ class ModelRegistry:
 
                 mdir = Path(info["path"])
                 onnx_file = Path(info["onnx_file"]) if "onnx_file" in info else (mdir / "model.onnx")
-                tok = AutoTokenizer.from_pretrained(mdir)
+                try:
+                    tok = AutoTokenizer.from_pretrained(mdir)
+                except AttributeError:
+                    tok = AutoTokenizer.from_pretrained("uitnlp/visobert", local_files_only=True)
                 sess = ort.InferenceSession(str(onnx_file), providers=["CPUExecutionProvider"])
                 in_names = {i.name for i in sess.get_inputs()}
                 self._cache[model_id] = ("onnx", (tok, sess, in_names))
@@ -110,14 +189,37 @@ class ModelRegistry:
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
                 mdir = Path(info["path"])
-                tok = AutoTokenizer.from_pretrained(mdir)
+                try:
+                    tok = AutoTokenizer.from_pretrained(mdir)
+                except AttributeError:
+                    tok = AutoTokenizer.from_pretrained("uitnlp/visobert", local_files_only=True)
                 mdl = AutoModelForSequenceClassification.from_pretrained(mdir).eval().to("cpu")
                 self._cache[model_id] = ("pt", (tok, mdl))
 
         kind, obj = self._cache[model_id]
         t0 = time.perf_counter()
+        breakdown: dict[str, float] | None = None
 
-        if kind == "joblib":
+        if kind == "ensemble":
+            tok, sess, in_names, pipe, temp, w_viso = obj
+            enc = tok(cleaned_text, truncation=True, max_length=256, return_tensors="np")
+            feeds = {k: v.astype(np.int64) for k, v in enc.items() if k in in_names}
+            logits = sess.run(None, feeds)[0][0]
+            e_raw = np.exp(logits - np.max(logits))
+            p_raw = float((e_raw / e_raw.sum())[1])
+            scaled = logits / temp
+            e_cal = np.exp(scaled - np.max(scaled))
+            p_viso = float((e_cal / e_cal.sum())[1])
+            p_base = float(pipe.predict_proba([cleaned_text])[0][1])
+            prob = w_viso * p_viso + (1.0 - w_viso) * p_base
+            breakdown = {
+                "p_viso_raw": round(p_raw, 4),
+                "p_viso_cal": round(p_viso, 4),
+                "p_baseline": round(p_base, 4),
+                "temperature": temp,
+                "weight_viso": w_viso,
+            }
+        elif kind == "joblib":
             prob = float(obj.predict_proba([cleaned_text])[0][1])
         elif kind == "onnx":
             tok, sess, in_names = obj
@@ -137,7 +239,7 @@ class ModelRegistry:
             prob = float((e / e.sum())[1])
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
-        return prob, latency_ms
+        return prob, latency_ms, breakdown
 
 
 REGISTRY = ModelRegistry()
@@ -356,12 +458,21 @@ async function checkMessage() {
     v.textContent = labels[d.risk_level] || d.risk_level;
 
     document.getElementById('metrics').innerHTML = '';
-    [
+    const lines = [
       'Model           : ' + d.model_id,
-      'p_scam (model)  : ' + (d.scam_probability * 100).toFixed(2) + '% (' + d.scam_probability.toFixed(4) + ')',
+      'p_scam (model)  : ' + (d.scam_probability * 100).toFixed(2) + '% (' + d.scam_probability.toFixed(4) + ')'
+    ];
+    if (d.breakdown) {
+      lines.push(
+        'Chi tiết        : viSoBERT(T=' + d.breakdown.temperature + ')=' + (d.breakdown.p_viso_cal * 100).toFixed(2) +
+        '% [raw ' + (d.breakdown.p_viso_raw * 100).toFixed(2) + '%] | baseline_v4=' + (d.breakdown.p_baseline * 100).toFixed(2) + '%'
+      );
+    }
+    lines.push(
       'risk_score (0.85*p_text): ' + d.risk_score.toFixed(3) + '  [safe < 0.40 | suspicious 0.40–0.74 | dangerous >= 0.75]',
       'Latency (CPU)   : ' + d.latency_ms.toFixed(2) + ' ms'
-    ].forEach(line => {
+    );
+    lines.forEach(line => {
       const div = document.createElement('div');
       div.className = 'kv';
       div.textContent = line;
@@ -421,7 +532,7 @@ class DemoHandler(BaseHTTPRequestHandler):
         text = str(body.get("text", ""))
         model_id = str(body.get("model_id", ""))
         cleaned = preprocess(text)
-        prob, lat_ms = REGISTRY.predict(model_id, cleaned)
+        prob, lat_ms, breakdown = REGISTRY.predict(model_id, cleaned)
         risk_score = round(min(1.0, W_TEXT * prob), 3)
         if risk_score >= T_DANGEROUS:
             level = "dangerous"
@@ -438,6 +549,7 @@ class DemoHandler(BaseHTTPRequestHandler):
                 "risk_score": risk_score,
                 "risk_level": level,
                 "latency_ms": round(lat_ms, 2),
+                "breakdown": breakdown,
             }
         )
 
