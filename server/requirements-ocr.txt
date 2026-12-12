@@ -1,0 +1,4 @@
+# requirements-ocr.txt — cài 1 trong 2 (Paddle nhanh/chính xác hơn nhưng nặng)
+paddleocr>=2.8
+paddlepaddle>=2.6
+# easyocr>=1.7            # phương án dự phòng (kéo theo torch CPU)

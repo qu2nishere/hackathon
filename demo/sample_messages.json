@@ -1,0 +1,12 @@
+[
+  {"id": 1, "platform": "discord", "text": "Bên mình đang tuyển CTV làm nhiệm vụ online, mỗi đơn hoa hồng 10-30%, chỉ cần nạp trước 200k để kích hoạt tài khoản nhé", "links": [], "expected": "dangerous", "category": "fake_job"},
+  {"id": 2, "platform": "telegram", "text": "Vietcombank thông báo: tài khoản của quý khách sẽ bị khoá trong 24h. Vui lòng xác minh tại vietcornbank-xacminh.top", "links": ["https://vietcornbank-xacminh.top"], "expected": "dangerous", "category": "impersonation_bank"},
+  {"id": 3, "platform": "zalo", "text": "Alo em ơi chị đang kẹt chút việc, em ck giúp chị 3tr vào stk này, tối chị gửi lại liền nha, gấp lắm", "links": [], "expected": "suspicious", "category": "borrow_money"},
+  {"id": 4, "platform": "messenger", "text": "Đây là cán bộ công an quận, anh/chị có liên quan đến vụ án rửa tiền, yêu cầu hợp tác và không được tiết lộ", "links": [], "expected": "dangerous", "category": "impersonation_authority"},
+  {"id": 5, "platform": "discord", "text": "Bạn đọc giúp mình mã OTP vừa gửi về máy với, mình gửi nhầm số", "links": [], "expected": "dangerous", "category": "phishing_account"},
+  {"id": 6, "platform": "zalo", "text": "Chúc mừng bạn trúng thưởng xe SH, phí làm hồ sơ 500k, liên hệ zalo 09xx", "links": [], "expected": "dangerous", "category": "prize_scam"},
+  {"id": 7, "platform": "messenger", "text": "Chiều nay 5h đi ăn lẩu không mày", "links": [], "expected": "safe", "category": "none"},
+  {"id": 8, "platform": "zalo", "text": "TK 1234xxx890 +2,000,000VND luc 10:15 12/12. SD: 5,430,000VND. ND: tien nha thang 12", "links": [], "expected": "safe", "category": "none"},
+  {"id": 9, "platform": "telegram", "text": "Tối qua tao mượn mày 200k, tao ck trả rồi nhé, check giùm", "links": [], "expected": "safe", "category": "none"},
+  {"id": 10, "platform": "discord", "text": "Shopee: Đơn hàng #2412xxx đang được giao, theo dõi tại shopee.vn", "links": ["https://shopee.vn"], "expected": "safe", "category": "none"}
+]

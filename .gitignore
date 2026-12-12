@@ -1,0 +1,40 @@
+# Agent skills (local only)
+.agents/skills/
+skills-lock.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Node / extension
+node_modules/
+extension/.output/
+extension/.wxt/
+extension/stats.html
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Model & dữ liệu
+server/models/*
+!server/models/.gitkeep
+server/feedback/
+training/data/raw/
+training/outputs/
+*.onnx
+*.joblib
+*.safetensors
+*.bin

@@ -1,0 +1,22 @@
+{
+  "vietcombank": ["vietcombank.com.vn"],
+  "bidv": ["bidv.com.vn"],
+  "agribank": ["agribank.com.vn"],
+  "vietinbank": ["vietinbank.vn"],
+  "techcombank": ["techcombank.com", "techcombank.com.vn"],
+  "mbbank": ["mbbank.com.vn"],
+  "vpbank": ["vpbank.com.vn"],
+  "tpbank": ["tpb.vn"],
+  "sacombank": ["sacombank.com.vn"],
+  "acb": ["acb.com.vn"],
+  "momo": ["momo.vn"],
+  "zalopay": ["zalopay.vn"],
+  "shopee": ["shopee.vn"],
+  "lazada": ["lazada.vn"],
+  "tiki": ["tiki.vn"],
+  "facebook": ["facebook.com", "fb.com", "messenger.com"],
+  "zalo": ["zalo.me", "zalo.vn"],
+  "telegram": ["telegram.org", "t.me"],
+  "discord": ["discord.com", "discord.gg"],
+  "dichvucong": ["dichvucong.gov.vn"]
+}
