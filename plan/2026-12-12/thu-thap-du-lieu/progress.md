@@ -2,7 +2,7 @@
 
 Kế hoạch: [plan.md](plan.md). Cập nhật cuối mỗi lượt, khoảng 1 phút. Không ghi nội dung tin nhắn vào đây.
 
-**Cập nhật lần cuối:** 12/12 11:05 · **Đang làm:** Bước 2 · **Bị kẹt:** không
+**Cập nhật lần cuối:** 12/12 11:21 · **Đang làm:** Bước 2 · **Bị kẹt:** không
 
 ## Tổng quan
 
@@ -61,7 +61,7 @@ Ký hiệu: ⬜ Chưa · 🟡 Đang làm · ✅ Xong · ❌ Bỏ (ghi lý do ở
 | 16:15 | 560 | |
 | 16:45 | Hết | |
 
-Nhãn nháp do AI gán (chưa duyệt): scam 661 · normal 27 · đề nghị bỏ 13 · cần xem 114 dòng
+Nhãn nháp do AI gán (A mới duyệt 4 dòng): scam 665 · normal 27 · chưa có nhãn 2 · còn cờ cần xem 103 dòng
 
 ## Bước 4. Gán chung
 
@@ -96,3 +96,5 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 | 12/12 11:05 | Kẻ lừa chèn dấu chấm/phẩy giữa chữ để né bộ lọc. Đề nghị B thêm bước gỡ dấu vào `preprocess.py`, sau bước thay URL. Thử nghiệm: đúng 5/5 tin có chèn dấu, sửa nhầm 3/1.855 tin thường |
 | Sau 11:05 | Gán nháp 701 tin dataset. Cột `annotator` ghi `AI-nhap`, đổi thành `A` sau khi duyệt |
 | Sau 11:05 | 364/661 tin scam của dataset nghi do máy sinh: không đưa vào val/test. 92 tin khác là spam cờ bạc bị làm nhiễu chữ |
+| 12/12 11:21 | Lọc 250 tin chat đời thường do AI viết từ bộ Thormia (MIT) ra `synthetic_chat.csv`: **chỉ cho train**, tính vào trần 40% synthetic. Vẫn cần chat thật cho val/test |
+| Sau 11:21 | A bỏ 7 tin ký tự vô nghĩa, chốt 4 tin mời gọi nhạy cảm qua Telegram là scam (`romance`). 103 dòng còn cờ: giữ nhãn nháp, train thử rồi xem lại theo lỗi của model |
