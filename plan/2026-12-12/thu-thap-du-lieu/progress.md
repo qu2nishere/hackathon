@@ -2,7 +2,7 @@
 
 Kế hoạch: [plan.md](plan.md). Cập nhật cuối mỗi lượt, khoảng 1 phút. Không ghi nội dung tin nhắn vào đây.
 
-**Cập nhật lần cuối:** 12/12 10:55 · **Đang làm:** Bước 2 · **Bị kẹt:** không
+**Cập nhật lần cuối:** 12/12 11:05 · **Đang làm:** Bước 2 · **Bị kẹt:** không
 
 ## Tổng quan
 
@@ -42,11 +42,11 @@ Ký hiệu: ⬜ Chưa · 🟡 Đang làm · ✅ Xong · ❌ Bỏ (ghi lý do ở
 
 | Loại | Hiện có | Tối thiểu | Đủ |
 |---|---:|---:|---:|
-| `fake_job` | 16 | 25 | 40 |
+| `fake_job` | 36 | 25 | 40 |
 | `borrow_money` | 10 | 25 | 40 |
 | `impersonation_authority` | 8 | 20 | 35 |
 | `phishing_account` | 4 | 20 | 35 |
-| Loại khác | 39 | – | – |
+| Loại khác | 46 | – | – |
 
 Đếm nhanh trong Sheet: `=COUNTIFS(scam_A!D:D,"fake_job",scam_A!K:K,0)`
 
@@ -92,3 +92,5 @@ Tỉ lệ khớp: ___ · Kappa lần đầu: ___ · Loại hay lệch nhất: __
 | 12/12 10:55 | Bỏ form, lấy từ web: 77 tin scam từ 40 trang báo và cảnh báo, một phần chép từ ảnh. Trong đó 22 tin cần xem lại |
 | 12/12 10:55 | Dataset còn sót số tài khoản và tên người. Đã che dãy số dài, **tên người vẫn phải kiểm tra tay** trước khi đưa lên git |
 | 12/12 10:55 | Thiếu chat đời thường: cần xuất thêm từ Zalo/Messenger của nhóm |
+| 12/12 11:05 | Thêm đợt 2 (gõ văn bản thuê, mã mời ngân hàng, "tặng vốn"): tổng 104 tin scam, 36 tin cần xem lại |
+| 12/12 11:05 | Kẻ lừa chèn dấu chấm/phẩy giữa chữ để né bộ lọc. Đề nghị B thêm bước gỡ dấu vào `preprocess.py`, sau bước thay URL. Thử nghiệm: đúng 5/5 tin có chèn dấu, sửa nhầm 3/1.855 tin thường |
