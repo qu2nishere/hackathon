@@ -1,7 +1,7 @@
 # ĐẶC TẢ DỰ ÁN: HỆ THỐNG CẢNH BÁO LỪA ĐẢO QUA TIN NHẮN (Hackathon 2026)
 
 > **Tên mã dự án:** `ScamShield` (tên tạm, có thể đổi)
-> **Phiên bản tài liệu:** 2.0 — 12/12/2026
+> **Phiên bản tài liệu:** 2.1 — 12/12/2026
 > **Trạng thái:** Bản đặc tả khởi tạo, chưa có code. Bản dựng codebase chi tiết: `document/codebase.md`
 > **Ngôn ngữ giao diện người dùng:** Tiếng Việt
 > **Đối tượng đọc:** thành viên nhóm, mentor, giám khảo, và **trợ lý AI** được nạp file này làm ngữ cảnh
@@ -111,7 +111,7 @@ flowchart LR
     NORM[Chuẩn hoá chống lách + trích link từ văn bản]
     RUL[Luật]
     TXT[Text Classifier - ONNX]
-    OCR[OCR - PaddleOCR]
+    OCR[OCR - CRAFT + VietOCR]
     QR[QR Decoder]
     URL[URL Checker]
     FUS[Bộ tổng hợp điểm + lý do]
@@ -174,7 +174,7 @@ flowchart LR
 | Validate dữ liệu | **Pydantic v2** |
 | Chạy model | **ONNX Runtime** (CPU), **tokenizers / transformers** (tokenizer) |
 | Tiền xử lý tiếng Việt | **underthesea** hoặc **pyvi** (tách từ cho PhoBERT) |
-| OCR | **PaddleOCR** (lang=`vi`) |
+| OCR | **CRAFT (EasyOCR) + VietOCR** (`document/ocr.md`) |
 | QR | **pyzbar** (cần `libzbar0`) hoặc **OpenCV** `QRCodeDetector` |
 | Xử lý ảnh | **Pillow**, **numpy** |
 | Kiểm tra link | **httpx**, **tldextract**, **python-whois**, **rapidfuzz** (so khớp tên miền nhái), Google Safe Browsing API v4 |
@@ -260,7 +260,7 @@ Hackathon2026/
 │   │   │   ├── rules.py         # Luật dấu hiệu phía server
 │   │   │   └── fusion.py        # Tổng hợp điểm + lý do
 │   │   ├── data/
-│   │   │   ├── brand_domains.json   # Tên miền chính thức của ngân hàng, ví…
+│   │   │   ├── ten_mien_tin_nhiem.csv # Tên miền chính thức, web phổ biến, tên thương hiệu
 │   │   │   ├── blacklist_domains.txt
 │   │   │   └── shorteners.txt
 │   │   └── utils/
@@ -392,7 +392,7 @@ export interface PlatformAdapter {
 - Nếu container chưa có (SPA chưa tải xong / người dùng đổi cuộc trò chuyện) → thử lại mỗi 1s, tối đa 30 lần; đồng thời lắng nghe thay đổi URL (`popstate`, patch `history.pushState`) để gắn lại observer.
 - **Debounce** 300 ms, gom các node mới rồi xử lý theo lô.
 - Đánh dấu phần tử đã xử lý bằng `el.dataset.scamshieldChecked = "1"` để không xử lý lại.
-- Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 20 tin gần nhất** (tránh gửi cả lịch sử).
+- Khi mở cuộc trò chuyện lần đầu: chỉ quét **tối đa 50 tin gần nhất** (tránh gửi cả lịch sử). Vị trí bắt đầu được đánh dấu bằng vạch xanh lá và cố định; tin mới đến bên dưới vẫn được quét, tin cũ nạp thêm phía trên vạch thì bỏ qua.
 - Bỏ qua tin `isIncoming === false` (trừ khi bật cài đặt "Quét cả tin của tôi" — mặc định tắt).
 
 ### 6.6. Điều kiện gửi (không dựa trên nội dung)
@@ -404,7 +404,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 | Tin rỗng: không có chữ, không có link, không có ảnh (sticker, emoji động…) | Không có gì để phân tích |
 | Tin đã gửi rồi (trùng hash trong cache) | Tránh gửi lặp |
 | Nền tảng bị tắt, extension bị tắt, hoặc chưa đồng ý quyền riêng tư | Người dùng kiểm soát |
-| Tin cũ hơn 20 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
+| Tin cũ hơn 50 tin gần nhất khi mới mở cuộc trò chuyện | Không gửi cả lịch sử |
 
 - Văn bản được gửi **nguyên gốc**: client không bỏ dấu, không chuẩn hoá, không xoá ký tự lạ. Server cần thấy đúng những gì kẻ lừa đảo gửi để chống lách (mục 8.3).
 - Client **không** hiển thị kết luận nào khi chưa có phản hồi từ server (chỉ "Đang kiểm tra…" hoặc "Chưa kiểm tra được").
@@ -432,9 +432,9 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ```
 
 ### 6.10. Cache (`background/cache.ts`)
-- Khoá: `sha256(text + "|" + links.join(",") + "|" + imageHashes.join(","))`.
+- Khoá SHA-256 phân biệt máy chủ, nền tảng, chiều tin, văn bản gốc, danh sách href và mã băm toàn bộ từng ảnh.
 - Lưu `chrome.storage.session` (mất khi đóng trình duyệt), TTL 6 giờ, tối đa 500 mục (LRU).
-- Không lưu văn bản gốc trong cache, chỉ lưu hash → kết quả.
+- Chỉ lưu mã băm và kết quả rút gọn. Với link, lưu vị trí trong danh sách href và mức rủi ro. Không lưu URL đầy đủ, văn bản, ảnh, OCR hoặc QR.
 
 ### 6.11. Giao diện cảnh báo
 **Badge** (chèn cạnh bong bóng tin, trong Shadow DOM):
@@ -456,8 +456,8 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
   - Việc làm/CTV: "Công việc yêu cầu nạp tiền hoặc đặt cọc trước gần như chắc chắn là lừa đảo."
 - Badge PHẢI không làm vỡ bố cục trang và không chặn thao tác chat bình thường.
 
-### 6.12. Popup & Options
-**Popup:** công tắc bật/tắt toàn cục; công tắc từng nền tảng; thống kê phiên (số tin đã kiểm tra, số cảnh báo); trạng thái kết nối server (xanh/đỏ).
+### 6.12. Side Panel & Options
+**Side Panel** có công tắc bật/tắt toàn cục; công tắc từng nền tảng; thống kê phiên (số tin đã kiểm tra, số cảnh báo); trạng thái kết nối server (xanh/đỏ).
 
 **Options:**
 - Màn hình **đồng ý quyền riêng tư** lần đầu cài (bắt buộc đồng ý mới hoạt động). Nội dung phải nói rõ: *"Mọi tin nhắn người khác gửi cho bạn trên các trang đã bật sẽ được gửi lên máy chủ ScamShield để phân tích. Máy chủ không lưu nội dung tin nhắn. Không gửi tên, ảnh đại diện hay mã cuộc trò chuyện."*
@@ -470,7 +470,7 @@ Client **không có bộ lọc theo từ khoá**. Mọi tin nhắn đến đều
 ```json
 {
   "consentGiven": false,
-  "enabled": true,
+  "enabled": false,
   "platforms": { "zalo": true, "messenger": true, "telegram": true, "discord": true },
   "serverUrl": "https://<SERVER_DOMAIN>",
   "analyzeImages": true,
@@ -573,7 +573,7 @@ Ràng buộc:
 | `other_scam` | Lừa đảo khác |
 
 **Mã `reasons.code` chuẩn:**
-`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_TYPOSQUAT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
+`TEXT_MODEL_SCAM`, `TEXT_MODEL_SUSPICIOUS`, `RULE_MONEY_REQUEST`, `RULE_FEE_REQUEST`, `RULE_URGENCY`, `RULE_OTP_REQUEST`, `RULE_IMPERSONATION`, `RULE_BORROW`, `RULE_LOGIN_BAIT`, `URL_BLACKLISTED`, `URL_SAFE_BROWSING`, `URL_HOMOGRAPH`, `URL_TYPOSQUAT`, `URL_BRAND_HINT`, `URL_PUNYCODE`, `URL_SHORTENER`, `URL_SUSPICIOUS_TLD`, `URL_IP_HOST`, `URL_NEW_DOMAIN`, `URL_APK_DOWNLOAD`, `URL_NO_HTTPS`, `URL_PHISHING_PATTERN`, `URL_INVALID`, `RULE_JOB_OFFER`, `RULE_PRIZE`, `RULE_INVESTMENT`, `IMAGE_OCR_SCAM`, `IMAGE_QR_LINK`, `IMAGE_BANK_TRANSFER`.
 
 ### 7.2. `POST /v1/analyze/url` (P1, tiện cho test)
 Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis, …] }`.
@@ -618,9 +618,9 @@ Request: `{ "urls": ["https://…"] }` → Response: `{ "results": [UrlAnalysis,
 
 ### 8.1. Khởi động
 1. Đọc cấu hình từ `.env` (mục 8.9).
-2. Tải `model.onnx` + tokenizer từ Hugging Face Hub (`HF_MODEL_REPO`) vào `server/models/` nếu chưa có; nạp vào ONNX Runtime session.
-3. Nạp PaddleOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
-4. Nạp danh sách `brand_domains.json`, `blacklist_domains.txt`, `shorteners.txt`.
+2. Nạp model văn bản từ `server/models/` (ONNX + tokenizer, hoặc `baseline.joblib`; thứ tự theo `MODEL_BACKEND`). Model được tải trước bằng `scripts/pull_model.py` theo tag `HF_MODEL_REVISION`; chỉ tải lúc khởi động khi `HF_DOWNLOAD_ON_START=true`, và tải lỗi không chặn việc nạp file có sẵn. Đọc `manifest.json`, cảnh báo nếu lệch `preprocess_version`/`sklearn_version`. Nếu `HF_AUTO_UPDATE_MINUTES>0`, một tác vụ nền kiểm tra HF định kỳ và đổi sang model mới không cần khởi động lại (`model_updater.py`). Chi tiết: `document/model-sync.md`.
+3. Nạp OCR: CRAFT + VietOCR (lazy load khi có request ảnh đầu tiên nếu RAM hạn chế — bật bằng `OCR_LAZY=true`).
+4. Nạp danh sách `ten_mien_tin_nhiem.csv`, `blacklist_domains.txt`, `shorteners.txt`.
 5. `GET /health` chỉ trả `model_loaded: true` khi bước 2 xong.
 
 ### 8.2. Pipeline `/v1/analyze`
@@ -636,6 +636,7 @@ input
                  ▼
             fusion ─► risk_score, risk_level, category, reasons, advice
 ```
+- **Tầng lọc link chạy trước model** (`document/link_filter.md`). Link trong tin được quét tĩnh, không gọi mạng. Có link `dangerous` → trả `dangerous` ngay với `risk_score ≥ 0.95`, `text_analysis = null`, `image_analysis = []`; không chạy model và OCR. Link trong ảnh (QR, chữ OCR) bị chặn thì bỏ qua model cho ảnh đó. Tin có link khác, kể cả link chính thức, vẫn đi qua model; riêng link của trang chính thức hoặc phổ biến mà quét tĩnh không thấy gì lạ được cắt khỏi văn bản trước khi đưa vào model (trừ link rút gọn và trang dựng web miễn phí). Tin chỉ có link, không có chữ, thì không chạy model.
 - **Bước đầu tiên luôn là chuẩn hoá chống lách** (mục 8.3, bước 1–3). Luật, model và trích link đều chạy trên văn bản đã chuẩn hoá. Chữ OCR từ ảnh cũng đi qua bước này.
 - Chạy URL checker và OCR **song song** (`asyncio.gather`, OCR chạy trong threadpool).
 - Server có cache trong RAM theo hash nội dung (TTL 10 phút) để tin lặp lại trong nhóm chat không bị phân tích nhiều lần. Cache chỉ lưu hash → kết quả, không lưu nội dung.
@@ -669,13 +670,15 @@ input
 ### 8.5. Text classifier (`text_classifier.py`)
 - Đầu vào: chuỗi đã tiền xử lý, cắt `max_length=256` token.
 - Đầu ra: `scam_probability` (softmax lớp nhị phân) và `category` + `category_confidence` (đầu phân loại đa lớp, nếu model có 2 đầu; nếu chỉ có 1 đầu nhị phân thì `category` lấy từ luật).
-- Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng.
+- Fallback: nếu ONNX lỗi → dùng baseline TF-IDF (`baseline.joblib`) và ghi `model_version` tương ứng. `MODEL_BACKEND=baseline` đảo thứ tự (baseline trước, ONNX dự phòng).
+- File ONNX: `model.onnx` = INT8 (theo `export_onnx.py`), `model_fp32.onnx` = FP32 (`ONNX_PRECISION=fp32`). Đuôi `-int8`/`-fp32` của `model_version` lấy theo nội dung file ONNX thực sự được nạp (có phép lượng tử hoá hay không).
 
 ### 8.6. Luật phía server (`rules.py`)
 Luật là **bộ nhận diện theo từ khoá duy nhất** của hệ thống (client không còn bộ lọc riêng). Luật chạy trên văn bản đã chuẩn hoá chống lách và bỏ dấu, mỗi luật sinh một `reason` có mã ở mục 7.1. Ví dụ:
 - `RULE_OTP_REQUEST`: có (`otp` | `mã xác nhận` | `mã xác thực`) VÀ (`gửi` | `cung cấp` | `đọc`) → +0.35.
 - `RULE_FEE_REQUEST`: (`phí` | `cọc` | `nạp`) VÀ (`nhận` | `rút` | `kích hoạt` | `quà`) → +0.25.
 - `RULE_IMPERSONATION`: nhắc tên ngân hàng/cơ quan + (link không thuộc tên miền chính thức HOẶC yêu cầu tiền) → +0.25.
+- `RULE_LOGIN_BAIT`: `đăng nhập` + (`bình chọn` | `nhận quà` | `trúng thưởng`…) + link không thuộc trang chính thức/phổ biến → +0.85.
 - `RULE_BORROW`: mẫu mượn tiền + số tiền + (`gấp` | `tối trả` | `mai trả`) → +0.2.
 
 ### 8.7. URL checker (`url_checker.py`)
@@ -685,38 +688,25 @@ Với mỗi URL, tính các cờ:
 |---|---|---|
 | `BLACKLISTED` | Tên miền có trong `blacklist_domains.txt` (nguồn: chongluadao.vn, PhishTank, danh sách nhóm tự thu thập) | 1.0 (đủ để `dangerous`) |
 | `SAFE_BROWSING` | Google Safe Browsing v4 `threatMatches:find` trả về kết quả | 1.0 |
-| `TYPOSQUAT:<brand>` | Tên miền chứa / gần giống (rapidfuzz ratio ≥ 80) tên thương hiệu trong `brand_domains.json` nhưng **không** thuộc tên miền chính thức | 0.5 |
+| `HOMOGRAPH:<brand>` | Dùng ký tự giống chữ Latin (Cyrillic, Greek, có dấu) để viết tên thương hiệu | 1.0 |
+| `TYPOSQUAT:<brand>` | Tên miền chứa hoặc gần giống (sai 1 ký tự) tên thương hiệu trong `ten_mien_tin_nhiem.csv` nhưng **không** thuộc tên miền chính thức. Thương hiệu ở cột `thuong_hieu_yeu` phải kèm đuôi lạ, từ dụ hoặc số thay chữ | 0.7 |
+| `BRAND_HINT:<brand>` | Có tên ở cột `thuong_hieu_yeu` nhưng không có dấu hiệu khác, ví dụ `airbnb.fr` | 0.35 |
 | `PUNYCODE` | Host chứa `xn--` | 0.4 |
-| `IP_HOST` | Host là địa chỉ IP | 0.4 |
+| `IP_HOST` | Host là địa chỉ IP công khai | 0.4 |
 | `SHORTENER` | Thuộc `shorteners.txt` (bit.ly, tinyurl.com, cutt.ly, shorturl.at, t.ly…) → **mở theo redirect** (HEAD/GET, tối đa 5 bước, timeout 3s, không chạy JS) rồi kiểm tra URL cuối | 0.1 + kết quả URL cuối |
-| `SUSPICIOUS_TLD` | TLD ∈ {xyz, top, click, icu, vip, cc, tk, ml, ga, cf, gq, buzz, shop, online, site, live} | 0.15 |
+| `SUSPICIOUS_TLD` | TLD ∈ {xyz, top, click, icu, vip, cc, tk, ml, ga, cf, gq, buzz, shop, online, site, live, rest, fun, monster, cfd, lat, sbs, cyou, bond} | 0.15 |
 | `NEW_DOMAIN` | WHOIS: tuổi tên miền < 30 ngày (cache kết quả 24h; bỏ qua nếu WHOIS lỗi) | 0.25 |
 | `APK_DOWNLOAD` | Đường dẫn kết thúc `.apk` / `.exe` / `.scr` | 0.5 |
 | `NO_HTTPS` | Scheme `http` | 0.05 |
 | `MANY_SUBDOMAINS` | ≥ 4 cấp subdomain hoặc chứa từ khoá `login`, `verify`, `secure`, `update`, `xac-minh`, `dang-nhap` | 0.15 |
-| `WHITELISTED` | Tên miền chính thức đã biết (google.com, facebook.com, các ngân hàng trong `brand_domains.json`…) | đặt điểm = 0, bỏ qua các cờ khác trừ `BLACKLISTED`/`SAFE_BROWSING` |
+| `OPEN_PLATFORM` | Trang chính thức nhưng ai cũng đăng bài được (`t.me`, `facebook.com`, `google.com`…) | 0, chỉ xét thêm `BLACKLISTED` và `APK_DOWNLOAD` |
+| `WHITELISTED` | Tên miền chính thức trong `ten_mien_tin_nhiem.csv` hoặc đuôi `.gov.vn` | đặt điểm = 0, bỏ qua các cờ khác trừ `BLACKLISTED`/`SAFE_BROWSING` |
 
 `url_score = min(1.0, tổng điểm)`. Mức: `< 0.3 safe`, `0.3–0.6 suspicious`, `≥ 0.6 dangerous`.
 
 **An toàn khi mở link rút gọn:** chỉ request tới host công khai (chặn IP private/localhost để tránh SSRF), không gửi cookie, User-Agent trung tính, giới hạn kích thước phản hồi 1 MB.
 
-`brand_domains.json` mẫu:
-```json
-{
-  "vietcombank": ["vietcombank.com.vn"],
-  "bidv": ["bidv.com.vn"],
-  "techcombank": ["techcombank.com", "techcombank.com.vn"],
-  "mbbank": ["mbbank.com.vn"],
-  "momo": ["momo.vn"],
-  "zalopay": ["zalopay.vn"],
-  "shopee": ["shopee.vn"],
-  "lazada": ["lazada.vn"],
-  "facebook": ["facebook.com", "fb.com", "messenger.com"],
-  "zalo": ["zalo.me", "zalo.vn"],
-  "dichvucong": ["dichvucong.gov.vn"]
-}
-```
-(Bổ sung đầy đủ các ngân hàng lớn khi triển khai.)
+`ten_mien_tin_nhiem.csv`: cách dùng từng cột ghi ở `document/link_filter.md` mục 2.
 
 ### 8.8. Tổng hợp điểm (`fusion.py`)
 ```
@@ -727,7 +717,7 @@ p_rules  = min(1.0, tổng điểm luật)
 
 risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 - 0.5*p_rules)
 ```
-- Quy tắc ghi đè: có cờ `BLACKLISTED` hoặc `SAFE_BROWSING` → `risk_score = max(risk_score, 0.95)`.
+- Quy tắc ghi đè: có link mức `dangerous` → `risk_score = max(risk_score, 0.95)`.
 - Ngưỡng mức: `< 0.40 safe`, `0.40–0.74 suspicious`, `≥ 0.75 dangerous`. **Các ngưỡng/trọng số phải được tinh chỉnh lại trên tập validation** và ghi lại trong `MODEL_CARD.md`.
 - `category`: ưu tiên category của text model nếu `category_confidence ≥ 0.5`; nếu không, lấy theo luật mạnh nhất; nếu chỉ có link xấu → `phishing_account`.
 - `reasons`: sắp xếp theo `weight` giảm dần, tối đa 5. `advice` chọn theo `category`.
@@ -736,12 +726,22 @@ risk_score = 1 - (1 - 0.85*p_text) * (1 - 0.7*p_image) * (1 - 0.85*p_url) * (1 -
 ### 8.9. Cấu hình (`.env.example`)
 ```
 APP_ENV=dev
-HF_MODEL_REPO=<org>/phobert-scam-vi
+HF_MODEL_REPO=morex3/scamshield-vi-model
+HF_MODEL_REVISION=        # tag, vd v3
 HF_TOKEN=
+HF_DOWNLOAD_ON_START=false
+HF_AUTO_UPDATE_MINUTES=10    # 0 = tắt tự cập nhật
 MODEL_DIR=./models
+BASELINE_PATH=./models/baseline.joblib
+MODEL_BACKEND=auto        # auto | onnx | baseline
+ONNX_PRECISION=int8       # int8 | fp32
 MAX_SEQ_LEN=256
 OCR_ENABLED=true
 OCR_LAZY=true
+OCR_MIN_CONFIDENCE=0.5
+OCR_TIMEOUT_S=8
+OCR_MODEL_DIR=./models/vietocr
+OCR_CANVAS_SIZE=720
 GSB_API_KEY=
 WHOIS_ENABLED=true
 RATE_LIMIT=300/minute
@@ -768,10 +768,15 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY scripts ./scripts
+COPY models ./models                    # model tải sẵn bằng scripts/pull_model.py (.dockerignore bỏ model_fp32.onnx)
+ARG HF_MODEL_REPO=""
+ARG HF_MODEL_REVISION=""
+RUN if [ -n "$HF_MODEL_REPO" ]; then python scripts/pull_model.py --repo "$HF_MODEL_REPO" --revision "$HF_MODEL_REVISION" --no-check; fi
 ENV PORT=7860
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 ```
-(Hugging Face Spaces dùng cổng 7860; Render dùng biến `PORT`.)
+(Rút gọn; bản đầy đủ có thêm OCR trong `server/Dockerfile`. Hugging Face Spaces dùng cổng 7860; Render dùng biến `PORT`.)
 
 ---
 
@@ -844,8 +849,9 @@ CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
 1. `optimum-cli export onnx --model <checkpoint> --task text-classification onnx/`
 2. Lượng tử hoá động INT8 (`onnxruntime.quantization.quantize_dynamic`).
 3. Kiểm tra: kết quả ONNX vs PyTorch chênh lệch xác suất < 0.02 trên 100 mẫu.
-4. Đẩy lên Hugging Face Hub: `model.onnx`, tokenizer, `config.json`, `labels.json`, `preprocess_version.txt`, `MODEL_CARD.md`.
-5. Đặt tên phiên bản: `phobert-scam-v<major>.<minor>-int8`.
+4. Đẩy lên Hugging Face Hub bằng `training/scripts/publish_model.py`: một commit gồm `manifest.json`, `model.onnx` (INT8), `model_fp32.onnx`, tokenizer, `config.json`, `labels.json`, `preprocess_config.json`, `baseline.joblib`, metrics của đúng bản đó; sau đó gắn tag `v<n>`. Server ghim tag này. Chi tiết: `document/model-sync.md`.
+5. Đặt tên phiên bản trong manifest **không kèm** đuôi độ chính xác: `visobert-scam-v<major>[.<minor>]`; server tự thêm `-int8`/`-fp32`.
+6. Baseline lưu bằng scikit-learn đúng bản server ghim (`server/requirements.txt`, hiện 1.8.x).
 
 ### 9.10. `MODEL_CARD.md` phải có
 Dữ liệu (số mẫu, nguồn, tỉ lệ), tiền xử lý, siêu tham số, kết quả test, ngưỡng đã chọn, hạn chế đã biết (vd. kém với tin rất ngắn, tiếng Anh), ngày huấn luyện, người thực hiện.
@@ -917,9 +923,11 @@ Dữ liệu `feedback/*.jsonl` → gán nhãn lại → thêm vào train → hu�
 # Extension
 cd extension && npm install && npm run dev
 
-# Server
+# Server — một lệnh (từ thư mục gốc repo): run/run_server.sh   (Windows: run\run_server.bat)
+# hoặc từng bước:
 cd server && python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && cp .env.example .env
+python scripts/pull_model.py      # tải model theo HF_MODEL_REPO/HF_MODEL_REVISION vào ./models
 uvicorn app.main:app --reload --port 8000
 # Swagger: http://localhost:8000/docs
 
@@ -1065,6 +1073,8 @@ Chuẩn bị sẵn: tài khoản thử trên mỗi nền tảng, `demo/sample_me
 ## 18. Nhật ký thay đổi
 | Ngày | Phiên bản | Người sửa | Nội dung |
 |---|---|---|---|
+| 12/12/2026 | 2.1 | Claude (cho A) | Đồng bộ model qua HF Hub (`document/model-sync.md`): tách tải/nạp model, ghim tag `HF_MODEL_REVISION`, `manifest.json`, `MODEL_BACKEND`, `ONNX_PRECISION`, `scripts/pull_model.py`, `training/scripts/publish_model.py`, Docker copy model, scikit-learn 1.8. API mục 7 giữ nguyên. |
+| 12/12/2026 | 2.0.1 | Codex | Đồng bộ Side Panel và cache phiên. Bảo vệ mặc định tắt. Cấu hình còn trường `mode` cần đồng ý lại. API mục 7 giữ nguyên. |
 | 12/12/2026 | 1.0 | — | Khởi tạo bản đặc tả đầy đủ |
 | 12/12/2026 | 2.0 | — | **Đổi kiến trúc: client mỏng, server quyết định.** Client đẩy mọi tin nhắn đến, bỏ bộ lọc từ khoá và trường `client.mode`/`client.prefilter_score`; server thêm chuẩn hoá chống lách (`PREPROCESS_VERSION = 2`), trích link từ văn bản, cache theo hash, rate limit 300/phút. ADR 004 thay ADR 003 |
 | 12/12/2026 | 1.2 | — | Server chạy chế độ rules-only khi chưa có model (không trả 503 nữa); thêm golden test chạy với model thật |

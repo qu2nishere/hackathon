@@ -1,0 +1,10 @@
+.venv/
+.env
+.env.*
+!.env.example
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+feedback/
+models/model_fp32.onnx
+models/.cache/

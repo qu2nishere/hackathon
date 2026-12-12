@@ -20,13 +20,13 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function dispatch(payload: AnalyzeRequest, server: string, key: string, hash: string, own: boolean): Promise<AnalyzeReply> {
+async function dispatch(payload: AnalyzeRequest, server: string, key: string, hash: string): Promise<AnalyzeReply> {
   if (slots) slots--;
   else await new Promise<void>(resolve => waiting.push(resolve));
   try {
     for (let attempt = 0; ; attempt++) {
       const s = await getSettings();
-      if (!canScan(s, payload.platform) || s.serverUrl !== server || (own && !s.scanOwnMessages)
+      if (!canScan(s, payload.platform) || s.serverUrl !== server
         || (!s.analyzeImages && payload.images.length)) {
         return { ok: false, error: 'DISABLED', status: 0 };
       }
@@ -59,16 +59,16 @@ async function dispatch(payload: AnalyzeRequest, server: string, key: string, ha
   }
 }
 
-export async function analyze(payload: AnalyzeRequest, own = false): Promise<AnalyzeReply> {
+export async function analyze(payload: AnalyzeRequest): Promise<AnalyzeReply> {
   const s = await getSettings();
-  if (!canScan(s, payload.platform) || (own && !s.scanOwnMessages) || (!s.analyzeImages && payload.images.length)) {
+  if (!canScan(s, payload.platform) || (!s.analyzeImages && payload.images.length)) {
     return { ok: false, error: 'DISABLED', status: 0 };
   }
   const hash = await contentHash(payload);
-  const key = await sha256(JSON.stringify([s.serverUrl, hash, own]));
+  const key = await sha256(JSON.stringify([s.serverUrl, hash]));
   const current = pending.get(key);
   if (current) return current;
-  const work = dispatch(payload, s.serverUrl, key, hash, own).finally(() => pending.delete(key));
+  const work = dispatch(payload, s.serverUrl, key, hash).finally(() => pending.delete(key));
   pending.set(key, work);
   return work;
 }

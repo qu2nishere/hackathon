@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -12,6 +14,7 @@ from slowapi.util import get_remote_address
 from app.api import health, v1_analyze, v1_feedback
 from app.config import get_settings
 from app.errors import error_body, register_error_handlers
+from app.services.model_updater import ModelUpdater
 from app.services.resources import Resources
 
 settings = get_settings()
@@ -21,9 +24,16 @@ logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.started_at = time.time()
-    app.state.resources = Resources.load(settings)
+    app.state.resources = res = Resources.load(settings)
+    updater = None
+    if res.settings.hf_model_repo and res.settings.hf_auto_update_minutes > 0:
+        updater = asyncio.create_task(ModelUpdater(res).run())
     yield
-    await app.state.resources.aclose()
+    if updater:
+        updater.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await updater
+    await res.aclose()
 
 
 # HTTP client logs can contain full URLs and API keys.

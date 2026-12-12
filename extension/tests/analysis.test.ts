@@ -68,3 +68,14 @@ it('rechecks permission before releasing queued work', async () => {
   await work;
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it('does not retry a 503 response', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    expect(await analyze(request('x'))).toMatchObject({ ok: false, status: 503 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    warning.mockRestore();
+  }
+});

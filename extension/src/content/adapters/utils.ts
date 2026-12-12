@@ -87,5 +87,10 @@ export function buildMessage(
 ): NormalizedMessage | null {
   const links = extractLinks(el);
   if (!text.trim() && !links.length && !images.length) return null;
-  return { id: id || sha256Sync(`${platform}|${text}|${links.join(',')}`), platform, isIncoming, text, links, images, element: el };
+  // Image-only messages have no text to hash: include the image sources so two photos never share an id.
+  const imageKey = text.trim() || links.length ? '' : `|${images.map((i) => i.src).join(',')}`;
+  return {
+    id: id || sha256Sync(`${platform}|${text}|${links.join(',')}${imageKey}`),
+    platform, isIncoming, text, links, images, element: el,
+  };
 }

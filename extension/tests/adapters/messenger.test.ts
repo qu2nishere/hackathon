@@ -79,3 +79,50 @@ describe('messenger adapter', () => {
     expect(latest.images[0]!.src).toBe('blob:https://www.facebook.com/e2ee-photo-2');
   });
 });
+
+it('preserves a standalone message even if it looks like interface text', () => {
+  const row = document.createElement('div');
+  row.innerHTML = '<div dir="auto">  seen  </div>';
+  expect(messengerAdapter.parse(row)?.text).toBe('  seen  ');
+});
+
+it('nhận ra tin của mình khi nhãn ẩn "Bạn đã gửi" không phải heading và không có aria-label', () => {
+  document.body.innerHTML = `
+    <div role="main"><div role="grid">
+      <div role="row"><span dir="auto" style="position:absolute">Bạn đã gửi</span><div dir="auto">9h30 là lịch đúng</div></div>
+    </div></div>`;
+  const [row] = messengerAdapter.findMessageElements(messengerAdapter.getMessageContainer()!);
+  const parsed = messengerAdapter.parse(row!)!;
+  expect(parsed.isIncoming).toBe(false);
+  expect(parsed.text).toBe('9h30 là lịch đúng');
+});
+
+it('tin đến bắt đầu bằng "Bạn đã gửi..." vẫn là tin đến', () => {
+  document.body.innerHTML = `
+    <div role="main"><div role="grid">
+      <div role="row"><div dir="auto">Bạn đã gửi tiền chưa? Chuyển gấp vào đây</div></div>
+    </div></div>`;
+  const [row] = messengerAdapter.findMessageElements(messengerAdapter.getMessageContainer()!);
+  expect(messengerAdapter.parse(row!)!.isIncoming).toBe(true);
+});
+
+it('khi chưa đo được vị trí, nhận ra tin của mình qua màu bong bóng theo chủ đề', () => {
+  document.body.innerHTML = `
+    <div role="main"><div role="grid">
+      <div role="row"><div style="background-color: rgb(0, 132, 255)"><div dir="auto">Chắc đi quán trend ông ơi</div></div></div>
+      <div role="row"><div style="background-color: rgb(240, 240, 240)"><div dir="auto">okay</div></div></div>
+    </div></div>`;
+  const [own, other] = messengerAdapter.findMessageElements(messengerAdapter.getMessageContainer()!);
+  expect(messengerAdapter.parse(own!)!.isIncoming).toBe(false);
+  expect(messengerAdapter.parse(other!)!.isIncoming).toBe(true);
+});
+
+it('hai tin chỉ có ảnh khác nhau không bị trùng mã', () => {
+  document.body.innerHTML = `
+    <div role="main"><div role="grid">
+      <div role="row"><img src="blob:https://www.facebook.com/photo-a" width="300" height="300" /></div>
+      <div role="row"><img src="blob:https://www.facebook.com/photo-b" width="300" height="300" /></div>
+    </div></div>`;
+  const [a, b] = messengerAdapter.findMessageElements(messengerAdapter.getMessageContainer()!);
+  expect(messengerAdapter.parse(a!)!.id).not.toBe(messengerAdapter.parse(b!)!.id);
+});

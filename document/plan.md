@@ -113,7 +113,7 @@
 | Mã | Việc | Ưu tiên | Phụ thuộc | Hạn | Tiến độ | Tiêu chí xong | Ghi chú |
 |---|---|---|---|---|---|---|---|
 | BE-15 | Cache theo hash ở server (TTL 10 phút) + rate limit 300/phút | P1 | BE-13 | T+8 | ⬜ | Tin lặp lại không bị phân tích lại; cache không chứa `ocr_text` | Cần vì client gửi mọi tin. Code mẫu trong `codebase.md` `pipeline.py` |
-| BE-10 | OCR + QR | P1 | BE-07 | T+12 | 🟡 | Ảnh chụp tin lừa đảo → có `ocr_text`; ảnh QR → link được kiểm tra | **Thử PaddleOCR trên gói deploy sớm (T+8)**: nặng RAM. Không vừa thì chuyển EasyOCR |
+| BE-10 | OCR + QR | P1 | BE-07 | T+12 | 🟡 | Ảnh chụp tin lừa đảo → có `ocr_text`; ảnh QR → link được kiểm tra | Dùng **CRAFT + VietOCR** (`document/ocr.md`). Tải trọng số: `python scripts/download_vietocr.py`. Còn lại: đo trên gói deploy, trích link từ chữ OCR (BE-14) |
 | BE-08 | Nạp ONNX từ Hugging Face Hub | P1 | ML-16 | T+14 | 🟡 | Xác suất trên server khớp notebook Kaggle | Kiểm tra key trong `preprocess_config.json`: server đọc `segment`, script mới của nhóm model ghi `preprocess_version` → thống nhất tên key |
 | BE-09 | Safe Browsing, WHOIS, mở link rút gọn an toàn | P1 | BE-07 | T+12 | 🟡 | Có `GSB_API_KEY`; link rút gọn mở được; chặn IP nội bộ | WHOIS hay lỗi với `.vn`, coi là tín hiệu phụ |
 | BE-11 | API key, CORS chỉ cho extension, log không chứa nội dung | P1 | BE-07 | T+14 | 🟡 | Rà theo checklist bảo mật `agent/hackathon_skills.md` Giai đoạn 8 | Đặt `CORS_ALLOW_ORIGINS=chrome-extension://<ID>` khi deploy |
@@ -192,7 +192,7 @@
 | Code trong repo chưa chuyển sang ADR 004 (client còn bộ lọc từ khoá, server chưa chống lách) | Cao | Extension, Server | Áp code mẫu đã kiểm thử ở `codebase.md` (D4) trước T+5 | Mở |
 | Model train trên `PREPROCESS_VERSION` 1 rồi phải train lại | Trung bình | Model | Merge BE-13 sớm; baseline train lại chỉ mất vài phút | Mở |
 | Selector DOM sai (Discord tự nhận tên mình, Zalo, Messenger) | Cao | Extension | Soi DOM thật sớm; demo bằng Discord + Telegram nếu Zalo/Messenger không kịp | Mở |
-| PaddleOCR vượt RAM gói deploy miễn phí | Trung bình | Server | Thử ở T+8; chuyển EasyOCR hoặc để OCR ở mức P1 | Mở |
+| OCR (CRAFT + VietOCR) vượt RAM hoặc chậm trên gói deploy miễn phí | Trung bình | Server | Riêng OCR cần khoảng 1,5 GB; đo trên gói deploy, giảm `OCR_CANVAS_SIZE` xuống 720 hoặc demo bằng máy local | Mở |
 | Thiếu dữ liệu, F1 thấp | Cao | Model | Mức tối thiểu 250 scam + 350 normal; báo đúng số đo | Mở |
 | Server quá tải vì client gửi mọi tin | Thấp (demo) | Server | Cache 2 phía, hàng đợi 3 request, rate limit 300/phút | Mở |
 | Server gói miễn phí "ngủ" lúc demo | Trung bình | Demo | Gọi `/health` trước demo; server local dự phòng | Mở |

@@ -1,3 +1,4 @@
+import { INITIAL_SCAN_LIMIT } from '@/lib/constants';
 import { useEffect, useState } from 'react';
 import { MessageCheckPage } from '@/components/MessageCheckPage';
 import { PangolinShieldButton } from '@/components/PangolinShieldButton';
@@ -150,7 +151,7 @@ export default function App() {
           <button
             type="button"
             aria-current={page === 'check' ? 'page' : undefined}
-            onClick={() => setPage('check')}
+            onClick={() => s.consentGiven ? setPage('check') : promptConsent()}
             className={`rounded-xl py-1.5 text-[13px] font-semibold transition-colors ${
               page === 'check'
                 ? 'bg-forest-leaf text-white shadow-sm'
@@ -161,8 +162,14 @@ export default function App() {
           </button>
         </nav>
 
-        {page === 'check' ? (
+        {page === 'check' && (!isProtecting || !activePlatforms.length) ? (
+          <div className="ui-card mt-3 p-4 text-sm text-forest-ink">
+            <p>Hãy bật bảo vệ và chọn nền tảng để kiểm tra tin nhắn.</p>
+            <button className="ui-pill-btn mt-3" onClick={() => setPage('shield')}>Về trang Bảo vệ</button>
+          </div>
+        ) : page === 'check' ? (
           <MessageCheckPage
+            key={JSON.stringify(s)}
             settings={s}
             onRequireConsent={promptConsent}
             onChecked={refreshStats}
@@ -341,6 +348,12 @@ export default function App() {
             {/* Thanh bo tròn dưới cùng: đồng ý điều khoản bảo mật & quyền riêng tư */}
             {!(appsOpen && s.consentGiven) && (
               <div className="mt-6">
+                {!s.consentGiven && (
+                  <p className="mb-2 text-[13px] leading-relaxed text-forest-ink">
+                    Khi bật bảo vệ, mọi tin nhắn đến trên các trang đã bật sẽ được gửi tới máy chủ ScamShield để phân tích.
+                    Khi mở trò chuyện, tiện ích kiểm tra tối đa {INITIAL_SCAN_LIMIT} tin gần nhất. Bạn có thể tắt gửi ảnh trong Cài đặt. Máy chủ không lưu nội dung khi phân tích.
+                  </p>
+                )}
                 {consentWarning && !s.consentGiven && (
                   <p role="alert" className="mb-1.5 text-center text-[12px] font-semibold text-amber-800">
                     Vui lòng tick đồng ý điều khoản bên dưới để sử dụng

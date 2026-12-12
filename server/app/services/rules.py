@@ -36,6 +36,8 @@ DELIVERY_CTX = ("phi", "xac nhan dia chi", "thanh toan", "link")
 JOB = ("ctv", "cong tac vien", "viec nhe luong cao", "lam nhiem vu", "tuyen dung online", "lam tai nha",
        "hoa hong")
 PRIZE = ("trung thuong", "qua tang", "tri an", "giai thuong", "nhan qua", "may man")
+LOGIN = ("dang nhap", "login")
+LOGIN_BAIT = ("binh chon", "bau chon", "vote", "nhan qua", "nhan thuong", "qua tang", "trung thuong")
 INVEST = (
     "dau tu", "san giao dich", "coin", "forex", "tien ao",
     "lai suat cao", "cam ket loi nhuan", "x2", "x3",
@@ -46,7 +48,8 @@ BORROW = ("cho minh muon", "cho em muon", "cho chi muon", "cho anh muon", "vay t
 PAYBACK = ("toi tra", "mai tra", "gui lai", "tra lien", "gap")
 
 
-def evaluate_rules(text: str, has_links: bool = False) -> list[RuleHit]:
+def evaluate_rules(text: str, has_links: bool = False, has_unknown_link: bool = False) -> list[RuleHit]:
+    """has_links: a link outside the official sites. has_unknown_link: a link outside all well-known sites."""
     t = remove_diacritics(normalize_text(text).lower())
     money = bool(MONEY.search(t))
     hits: list[RuleHit] = []
@@ -55,6 +58,10 @@ def evaluate_rules(text: str, has_links: bool = False) -> list[RuleHit]:
         hits.append(
             RuleHit("RULE_OTP_REQUEST", "Yêu cầu cung cấp mã OTP hoặc mật khẩu", 0.35, "phishing_account")
         )
+    # The wording is friendly, so the model scores it low: heavy enough to warn on its own
+    if has_unknown_link and _has(t, LOGIN) and _has(t, LOGIN_BAIT):
+        hits.append(RuleHit("RULE_LOGIN_BAIT", "Rủ đăng nhập qua link lạ để bình chọn hoặc nhận quà", 0.85,
+                            "phishing_account"))
     if _has(t, FEE) and _has(t, RECEIVE):
         hits.append(RuleHit("RULE_FEE_REQUEST", "Yêu cầu trả phí/đặt cọc để nhận quà hoặc tiền", 0.25))
     if _has(t, TRANSFER) and money:

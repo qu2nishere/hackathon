@@ -18,7 +18,8 @@ class FakeBackend:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(network_checks=False, ocr_enabled=False, client_api_keys="", gsb_api_key="")
+    return Settings(network_checks=False, ocr_enabled=False, client_api_keys="", gsb_api_key="",
+                    hf_auto_update_minutes=0)
 
 
 @pytest.fixture

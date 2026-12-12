@@ -21,3 +21,11 @@ describe('telegram adapter (Web K)', () => {
     expect(telegramAdapter.parse(outgoing!)!.isIncoming).toBe(false);
   });
 });
+
+it('distinguishes outgoing messages on Web A', async () => {
+  history.pushState({}, '', '/a/');
+  document.body.innerHTML = (await import('../fixtures/telegram-a.html?raw')).default;
+  const [incoming, outgoing] = telegramAdapter.findMessageElements(telegramAdapter.getMessageContainer()!);
+  expect(telegramAdapter.parse(incoming!)).toMatchObject({ text: 'A  B', isIncoming: true });
+  expect(telegramAdapter.parse(outgoing!)?.isIncoming).toBe(false);
+});

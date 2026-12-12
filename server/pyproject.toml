@@ -10,4 +10,5 @@ ignore = ["S101"]   # cho phép assert trong test
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+markers = ["craft: needs the real EasyOCR detector (CRAFT), slow"]
 asyncio_default_fixture_loop_scope = "function"

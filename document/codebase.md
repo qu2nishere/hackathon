@@ -3012,6 +3012,8 @@ def evaluate_rules(text: str, has_links: bool = False) -> list[RuleHit]:
 
 ### 5.20. `server/app/services/text_classifier.py`
 
+> **Cập nhật 12/12/2026:** bản trong repo đã thay đổi so với nội dung khởi tạo dưới đây (tách tải/nạp model, manifest, `MODEL_BACKEND`, `ONNX_PRECISION`). Xem file thật và `document/model-sync.md`.
+
 ```python
 import json
 import logging

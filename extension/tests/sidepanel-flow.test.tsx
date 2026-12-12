@@ -154,15 +154,13 @@ describe('SidePanel UI end-to-end flow (DOM -> SidePanel -> Server -> UI)', () =
 
     // 5. Nhận tin nhắn mới đẩy tự động theo thời gian thực qua LATEST_MESSAGE_UPDATED
     await act(async () => {
+      vi.mocked(fakeBrowser.runtime.sendMessage).mockResolvedValueOnce({
+        ok: true, platform: 'discord', hasMessage: true,
+        text: 'Chiều nay 5h đi ăn lẩu không?', links: [], images: [],
+      });
       await fakeBrowser.runtime.onMessage.trigger(
-        {
-          type: 'LATEST_MESSAGE_UPDATED',
-          platform: 'discord',
-          text: 'Chiều nay 5h đi ăn lẩu không?',
-          links: [],
-          images: [],
-        },
-        { tab: { active: true } } as never,
+        { type: 'LATEST_MESSAGE_UPDATED', platform: 'discord' },
+        { id: fakeBrowser.runtime.id, tab: { active: true } } as never,
       );
     });
     await flushUi();
