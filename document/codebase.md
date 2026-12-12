@@ -61,7 +61,7 @@ Cẩm nang viết cho web thương mại điện tử nên có nhiều skill kh�
 > ⚠️ Tên skill lấy từ cẩm nang và **chưa được kiểm chứng lại**. Trước khi cài, chạy `npx skills add <owner/repo> --list` để xem repo thật sự có skill nào. Thiếu skill nào thì bỏ qua, `AGENTS.md` + `document.md` đủ để agent làm việc.
 
 ### 1.2. Lệnh cài skill
-Lệnh cài, prompt mẫu cho từng giai đoạn và lý do bỏ từng skill nằm ở **`agent/hackathon_skills.md`** (bản rút gọn của `agent/RECOMMENDED_SKILLS.md` dành riêng cho dự án này).
+Lệnh cài, script cài nhanh (`agent/hackathon.sh`, `agent/hackathon.bat`) và prompt mẫu cho từng giai đoạn nằm ở **`agent/hackathon_skills.md`**. Danh sách ở bảng 1.1 là bản đầu; danh sách đã kiểm thử và đầy đủ phụ thuộc là ở `agent/hackathon_skills.md`.
 
 ### 1.3. Năm tầng bộ nhớ (cẩm nang Giai đoạn 0) áp dụng cho dự án
 | Tầng | File trong repo | Ghi chú |
@@ -69,7 +69,7 @@ Lệnh cài, prompt mẫu cho từng giai đoạn và lý do bỏ từng skill n
 | 1. System Blueprint | `AGENTS.md` (+ `CLAUDE.md` chỉ chứa 1 dòng `@AGENTS.md`) | Nội dung ở 3.3 |
 | 2. Product/Design | `document/document.md` | Không cần `PRODUCT.md`/`DESIGN.md` riêng; màu badge ở document.md 6.11 |
 | 3. ADR | `docs/adr/` | 3 ADR đầu tiên ở 3.6 |
-| 4. Task State | `PROGRESS.md` | Cập nhật bằng skill `handoff` cuối mỗi phiên |
+| 4. Task State | `PROGRESS.md` | Cuối phiên gọi `/handoff`, rồi chép tiến độ vào `PROGRESS.md` (handoff tự lưu vào thư mục tạm, không lưu vào repo) |
 | 5. Knowledge Graph | (bỏ qua) | Repo nhỏ, đọc trực tiếp |
 
 ### 1.4. Phạm vi TDD (để không tốn thời gian hackathon)
@@ -262,6 +262,9 @@ __pycache__/
 .env.*
 !.env.example
 
+# Sổ tiến độ của skill executing-plans
+.superpowers/
+
 # Model & dữ liệu
 server/models/*
 !server/models/.gitkeep
@@ -328,7 +331,8 @@ Model PhoBERT/viSoBERT huấn luyện OFFLINE trên Kaggle. Server KHÔNG gọi 
 ## Quy trình
 - Việc lớn: `writing-plans` → `executing-plans`. Lỗi: `systematic-debugging`. Trước khi báo xong:
   `verification-before-completion` (chạy test + typecheck + lint).
-- Cuối phiên: `handoff` cập nhật `PROGRESS.md`.
+- Cuối phiên: gọi `/handoff`, rồi chép tiến độ vào `PROGRESS.md`.
+- Thư mục `.superpowers/` (sổ tiến độ của `executing-plans`) phải nằm trong `.gitignore`.
 - Commit: Conventional Commits (`feat(ext): ...`, `fix(server): ...`), nhánh `feat/<mã-issue>-<mô-tả>`.
 
 ## Ưu tiên
@@ -395,7 +399,7 @@ cd extension && npm install && npm run dev       # WXT tự mở Chrome có nạ
 
 ### 3.7. `PROGRESS.md`
 ```markdown
-# PROGRESS — cập nhật cuối mỗi phiên (skill `handoff`)
+# PROGRESS — cập nhật cuối mỗi phiên (sau `/handoff`)
 
 ## Mốc hiện tại
 M0 — Khởi tạo repo
@@ -3980,7 +3984,7 @@ EOF
 | Mốc | Việc chính | Skill dùng | Prompt mẫu cho agent |
 |---|---|---|---|
 | **M0** | Tạo khung repo theo mục 2–7 file này | `writing-plans` → `executing-plans`, `ponytail` | *"Đọc AGENTS.md, document/document.md và document/codebase.md. Dùng `writing-plans` lập kế hoạch tạo toàn bộ khung repo theo codebase.md mục 2, rồi `executing-plans` làm từng bước. Sau mỗi phần chạy test/typecheck."* |
-| **M0** | Backlog → GitHub Issues | `to-tickets` | *"Dùng `to-tickets` chuyển backlog document.md mục 14.3 thành issue, mỗi issue có tiêu chí hoàn thành và nhãn P0/P1."* |
+| **M0** | Backlog → GitHub Issues | `setup-matt-pocock-skills` + `to-tickets` | *"/setup-matt-pocock-skills"* (một lần), rồi *"/to-tickets document/document.md mục 14.3 — mỗi ticket có tiêu chí hoàn thành và nhãn P0/P1."* |
 | **M1** | Logic server P0 (preprocess, rules, url_checker, fusion) | `test-driven-development` | *"Làm BE-04 theo TDD: viết test cho các luật trong codebase.md 5.13 trước, chạy thấy FAIL, rồi mới code."* |
 | **M1** | Adapter Discord, Telegram | `systematic-debugging` | *"Đây là HTML bong bóng tin Telegram Web K (đã ẩn danh): … Lưu thành fixture, cập nhật SELECTORS, viết test parse. Nếu test fail, dùng `systematic-debugging` tìm nguyên nhân trước khi sửa."* |
 | **M1** | Badge, popup | `frontend-design` | *"Dùng `frontend-design` tinh chỉnh badge và popover (codebase.md 4.24–4.25): dễ đọc với người lớn tuổi, tương phản đủ, không vỡ bố cục trang chat."* |
@@ -3989,7 +3993,7 @@ EOF
 | **M4–M5** | OCR/QR, Zalo, Messenger, options, feedback | `systematic-debugging`, `frontend-design` | — |
 | **Mỗi PR** | Kiểm tra bảo mật & chất lượng | `security-and-hardening`, `code-review-and-quality` | *"Dùng `security-and-hardening` rà diff: SSRF khi mở link rút gọn, CORS, log có lộ nội dung tin nhắn không, innerHTML với dữ liệu động."* |
 | **Trước khi báo xong** | Cổng nghiệm thu | `verification-before-completion` | *"Chạy toàn bộ: `npm test`, `npm run compile`, `pytest -q`, `ruff check`, script demo 7.2. Báo kết quả thật."* |
-| **Cuối phiên** | Ghi tiến độ | `handoff` | *"Dùng `handoff` cập nhật PROGRESS.md: đã xong, đang dở, blocker, bước tiếp theo."* |
+| **Cuối phiên** | Ghi tiến độ | `handoff` | *"/handoff <phiên sau làm gì>"*, rồi *"Chép đã xong, đang dở, blocker, bước tiếp theo vào PROGRESS.md."* |
 
 ---
 

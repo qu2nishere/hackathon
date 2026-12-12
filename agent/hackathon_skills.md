@@ -13,7 +13,9 @@ Bộ skill dùng cho dự án: Chrome Extension (WXT + TypeScript + React) → S
 | ⭐ | **Bắt buộc**, cài ngay từ đầu |
 | ➕ | **Tùy chọn**, cài khi đến giai đoạn cần |
 
-> Mỗi vai trò chỉ dùng **1 skill**. Trước khi cài, chạy `npx skills add <owner/repo> --list` để xác nhận skill có trong repo.
+> Mỗi vai trò chỉ dùng **1 skill**. Riêng chuỗi Superpowers phải cài đủ bộ vì các skill gọi lẫn nhau.
+>
+> ✅ **Đã kiểm thử 12/12/2026** trên repo sạch: 19/19 skill cài thành công, 19/19 được liên kết vào `.claude/skills`, không thiếu file tham chiếu, các script đi kèm chạy được, dựng lại từ `skills-lock.json` cho kết quả giống hệt.
 
 ---
 
@@ -49,22 +51,42 @@ graph TD
 
 > Chạy trong thư mục gốc repo, **không dùng cờ `-g`**. Commit `.agents/skills` và `skills-lock.json` để cả nhóm dùng chung.
 
-### 1A. Bắt buộc ⭐
+### Cài nhanh bằng script (cần Node.js 18+)
+| Hệ điều hành | Chỉ skill bắt buộc | Bắt buộc + tùy chọn |
+|---|---|---|
+| macOS / Linux | `bash agent/hackathon.sh` | `bash agent/hackathon.sh --all` |
+| Windows | `agent\hackathon.bat` (hoặc double-click) | `agent\hackathon.bat --all` |
+
+Script tự chuyển về thư mục gốc repo, cài lần lượt từng skill, báo skill nào lỗi ở cuối. Muốn cài tay thì dùng các lệnh bên dưới.
+
+> Thêm `.superpowers/` vào `.gitignore`: `executing-plans` lưu sổ tiến độ (ledger) của từng plan ở đó.
+
+### 1A. Bắt buộc ⭐ (13 skill)
 ```bash
+# Bộ nhớ tiến độ
 npx skills add mattpocock/skills@handoff -y
+
+# Chuỗi Superpowers — cài đủ, vì executing-plans gọi tới các skill và script của nhau
 npx skills add obra/superpowers --skill writing-plans -y
 npx skills add obra/superpowers --skill executing-plans -y
+npx skills add obra/superpowers --skill subagent-driven-development -y
+npx skills add obra/superpowers --skill using-git-worktrees -y
+npx skills add obra/superpowers --skill finishing-a-development-branch -y
+npx skills add obra/superpowers --skill requesting-code-review -y
+npx skills add obra/superpowers --skill test-driven-development -y
 npx skills add obra/superpowers --skill systematic-debugging -y
 npx skills add obra/superpowers --skill verification-before-completion -y
+
+# Chống code thừa · UI · bảo mật
 npx skills add https://github.com/dietrichgebert/ponytail --skill ponytail -y
 npx skills add anthropics/skills@frontend-design -y
 npx skills add addyosmani/agent-skills --skill security-and-hardening -y
 ```
 
-### 1B. Tùy chọn ➕
+### 1B. Tùy chọn ➕ (6 skill)
 ```bash
+npx skills add mattpocock/skills@setup-matt-pocock-skills -y                    # cấu hình cho to-tickets
 npx skills add mattpocock/skills@to-tickets -y                                  # M0: backlog → issue
-npx skills add obra/superpowers --skill test-driven-development -y              # M1, M3: TDD logic thuần
 npx skills add addyosmani/agent-skills --skill api-and-interface-design -y      # khi cần đổi API
 npx skills add addyosmani/agent-skills --skill code-review-and-quality -y       # review PR
 npx skills add addyosmani/agent-skills --skill git-workflow-and-versioning -y   # tag bản demo
@@ -72,6 +94,7 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 ```
 
 ### 1C. Lệnh quản lý
+- **Đồng đội clone repo về (đã có `skills-lock.json`):** `npx skills install -y` — dựng lại đúng bộ skill, không cần chạy script
 - Xem trước: `npx skills add <owner/repo> --list`
 - Danh sách đã cài: `npx skills list`
 - Cập nhật: `npx skills update`
@@ -87,22 +110,29 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 | **2. Product & Design** | `document/document.md` | Persona, màu badge, câu chữ tiếng Việt |
 | **3. ADR** | `docs/adr/` | Quyết định kỹ thuật và lý do |
 | **4. Task State** | `PROGRESS.md` | Mốc hiện tại, việc dở, blocker, selector đã kiểm tra |
+| **5. Plan Ledger** | `.superpowers/sdd/<plan>/progress.md` (git-ignored) | Task nào của plan đã xong, do `executing-plans` tự ghi |
 
 ### 📝 `handoff` ⭐
 - **Cài:** `npx skills add mattpocock/skills@handoff -y`
-- **Công dụng:** Cuối mỗi phiên, ghi việc đã xong, việc dở, blocker và bước tiếp theo vào `PROGRESS.md`. Ghi cả **selector DOM nào đã kiểm tra trên trang thật, ngày nào, ai kiểm tra**.
+- **Cách gọi:** chỉ gọi tay bằng lệnh `/handoff <phiên sau sẽ làm gì>` (agent không tự kích hoạt).
+- **Công dụng:** Tóm tắt phiên hiện tại thành tài liệu bàn giao cho agent khác. Tài liệu được lưu vào **thư mục tạm của hệ điều hành** (`$TMPDIR` hoặc `/tmp`; `%TEMP%` trên Windows), **không** lưu vào repo. Tài liệu có ghi thời điểm viết và gợi ý skill cho phiên sau.
+- **Để lưu vào `PROGRESS.md` cho cả nhóm:** sau khi `/handoff` xong, yêu cầu agent chép phần tiến độ vào `PROGRESS.md`. Ghi cả **selector DOM nào đã kiểm tra trên trang thật, ngày nào, ai kiểm tra**.
 - **Prompt mẫu:**
-  > *"Dùng `handoff` cập nhật `PROGRESS.md`: hôm nay xong adapter Discord và BE-05 url_checker; đang dở adapter Telegram Web A (chưa phân biệt được tin đi/đến); blocker: canvas bị tainted khi lấy ảnh Messenger; bước tiếp: EXT-11."*
+  > *"/handoff Phiên sau làm EXT-11 (lấy ảnh). Hôm nay xong adapter Discord và BE-05; đang dở adapter Telegram Web A (chưa phân biệt được tin đi/đến); blocker: canvas bị tainted khi lấy ảnh Messenger."*
+
+  > *"Chép phần đã xong, đang dở, blocker và bước tiếp theo từ tài liệu handoff vừa tạo vào `PROGRESS.md`, giữ đúng mẫu có sẵn."*
 
 ---
 
 ## 🎯 GIAI ĐOẠN 1: Chia Việc
 
-### ✂️ `to-tickets` ➕
-- **Cài:** `npx skills add mattpocock/skills@to-tickets -y`
-- **Công dụng:** Cắt backlog thành các issue độc lập.
+### ✂️ `to-tickets` ➕ (kèm `setup-matt-pocock-skills`)
+- **Cài:** `npx skills add mattpocock/skills@setup-matt-pocock-skills -y` và `npx skills add mattpocock/skills@to-tickets -y`
+- **Chạy một lần đầu:** `/setup-matt-pocock-skills` để chọn nơi lưu ticket (GitHub Issues hoặc file cục bộ) và bộ nhãn.
+- **Cách gọi:** chỉ gọi tay bằng `/to-tickets <đường dẫn spec>`.
+- **Công dụng:** Cắt spec thành các ticket "lát cắt dọc" (mỗi ticket đi xuyên đủ các lớp và tự demo được), mỗi ticket ghi rõ ticket nào chặn nó.
 - **Prompt mẫu:**
-  > *"Dùng `to-tickets` chuyển backlog trong `document/document.md` mục 14.3 thành GitHub Issues. Mỗi issue giữ mã (EXT-xx, BE-xx, ML-xx), có nhãn P0/P1, tiêu chí hoàn thành, và ghi rõ phụ thuộc."*
+  > *"/to-tickets document/document.md mục 14.3 — giữ mã EXT-xx, BE-xx, ML-xx trong tiêu đề, gắn nhãn P0/P1, mỗi ticket có tiêu chí hoàn thành."*
 
 ---
 
@@ -134,12 +164,27 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 
 ### ▶️ `executing-plans` ⭐
 - **Cài:** `npx skills add obra/superpowers --skill executing-plans -y`
-- **Công dụng:** Làm tuần tự từng task, chạy test xong mới sang task tiếp.
+- **Công dụng:** Agent tự làm tuần tự từng task trong plan, chạy test xong mới sang task tiếp. Cách skill vận hành:
+  - **Tự tạo nhánh** nếu đang ở `main` (không cần xin phép) — trong dự án này nên báo trước tên nhánh, vd `feat/EXT-04-discord-adapter`.
+  - **Ghi sổ tiến độ** ở `.superpowers/sdd/<plan>/progress.md`, nên mất ngữ cảnh vẫn làm tiếp đúng chỗ.
+  - **Bắt buộc nạp `test-driven-development`** trước Task 1.
+  - Cuối plan tự review theo `requesting-code-review`, rồi đóng nhánh theo `finishing-a-development-branch`.
 - **Prompt mẫu:**
-  > *"Dùng `executing-plans` làm Task 1–3 của plan M1. Sau mỗi task chạy `pytest -q` và `ruff check app tests`, báo kết quả thật trước khi sang task tiếp theo."*
+  > *"Dùng `executing-plans` làm plan `docs/plans/m1.md` trên nhánh `feat/M1-e2e-discord`. TDD chỉ áp dụng cho các file trong bảng 'Viết test TRƯỚC' của `agent/hackathon_skills.md`. Sau mỗi task chạy `pytest -q` và `ruff check app tests`, báo kết quả thật."*
 
-### 🧪 `test-driven-development` ➕
+### 🧩 Skill hỗ trợ của chuỗi Superpowers ⭐
+Được `executing-plans` và `writing-plans` gọi tự động, thường không cần gọi trực tiếp:
+
+| Skill | Vai trò |
+|---|---|
+| `subagent-driven-development` | Chứa các script dựng workspace và gói review mà `executing-plans` dùng; cũng là cách thực thi plan bằng subagent (mỗi task một subagent mới) |
+| `using-git-worktrees` | Tạo không gian làm việc tách biệt cho mỗi plan |
+| `requesting-code-review` | Mẫu review cuối plan (`code-reviewer.md`) |
+| `finishing-a-development-branch` | Kết thúc nhánh: chạy test, chọn merge / tạo PR / giữ / bỏ |
+
+### 🧪 `test-driven-development` ⭐
 - **Cài:** `npx skills add obra/superpowers --skill test-driven-development -y`
+- **Lưu ý:** `executing-plans` bắt buộc nạp skill này cho mọi task. Để không tốn thời gian ở phần phải thử trên trang thật, **ghi rõ phạm vi TDD trong prompt** (xem prompt mẫu của `executing-plans`).
 - **Phạm vi áp dụng:**
 
 | Viết test TRƯỚC | Test SAU hoặc thủ công |
@@ -165,9 +210,12 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
   5. **Thư viện đã cài:** `rapidfuzz`, `tldextract`.
   6. **Một dòng có đủ không?**
   7. Chỉ khi qua cả 6 nấc mới viết code mới.
-- **Lệnh:** `/ponytail-audit`, `/ponytail-review`
+- **Cách dùng:** skill tự kích hoạt cho mọi việc viết, sửa, refactor, review code. Bật cho cả phiên đến khi nói "stop ponytail" hoặc "normal mode".
+- **Mức độ:** `/ponytail lite` · `/ponytail full` (mặc định) · `/ponytail ultra`
 - **Prompt mẫu:**
-  > *"Dùng `ponytail` làm EXT-07 (trích xuất link): chỉ dùng Web API `URL` và regex, không cài thêm thư viện. Xong thì chạy `/ponytail-audit` trên `src/content/`."*
+  > *"ponytail: làm EXT-07 (trích xuất link), chỉ dùng Web API `URL` và regex, không cài thêm thư viện."*
+
+  > *"/ponytail ultra rồi review `src/content/`: chỉ ra code thừa và abstraction không cần thiết."*
 
 ---
 
@@ -269,7 +317,7 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 
 ## 📡 GIAI ĐOẠN 10: Bàn Giao
 
-- `handoff` ⭐ cuối mỗi phiên → `PROGRESS.md`.
+- `/handoff` ⭐ cuối mỗi phiên, rồi chép tiến độ vào `PROGRESS.md`.
 - Quyết định kỹ thuật mới → thêm ADR trong `docs/adr/`.
 - Đổi hợp đồng API → sửa `document.md` mục 7 và thêm dòng vào mục 18 (nhật ký thay đổi).
 - Model mới → điền `training/MODEL_CARD.md` và chạy lại golden test.
@@ -280,12 +328,13 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 
 | Giai đoạn | Vai trò | Skill | Mức | Mốc |
 |---|---|---|---|---|
-| 0 | Bộ nhớ tiến độ | `handoff` | ⭐ | Mọi phiên |
-| 1 | Backlog → issue | `to-tickets` | ➕ | M0 |
+| 0 | Bàn giao phiên | `handoff` (gọi tay) | ⭐ | Cuối mỗi phiên |
+| 1 | Backlog → issue | `setup-matt-pocock-skills` + `to-tickets` (gọi tay) | ➕ | M0 |
 | 2 | Hợp đồng API | `api-and-interface-design` | ➕ | Khi đổi API |
 | 3 | Lập plan | `writing-plans` | ⭐ | Đầu mỗi mốc |
 | 4 | Thực thi | `executing-plans` | ⭐ | M0–M6 |
-| 4 | TDD logic thuần | `test-driven-development` | ➕ | M1, M3 |
+| 4 | Hỗ trợ thực thi | `subagent-driven-development`, `using-git-worktrees`, `requesting-code-review`, `finishing-a-development-branch` | ⭐ | Tự động |
+| 4 | TDD | `test-driven-development` | ⭐ | Mọi task (theo phạm vi) |
 | 4 | Chống code thừa | `ponytail` | ⭐ | Mọi lúc |
 | 4b | UI | `frontend-design` | ⭐ | M1, M5 |
 | 5 | Debug | `systematic-debugging` | ⭐ | Khi có lỗi |
@@ -301,5 +350,5 @@ npx skills add jeffallan/claude-skills@devops-engineer -y                       
 |---|---|
 | **FE-Ext** | `writing-plans`, `executing-plans`, `systematic-debugging`, `frontend-design`, `ponytail` |
 | **BE** | `test-driven-development`, `security-and-hardening`, `devops-engineer` |
-| **ML** | `writing-plans`, `systematic-debugging`, `handoff` |
-| **PM/Demo** | `to-tickets`, `verification-before-completion`, `handoff` |
+| **ML** | `writing-plans`, `systematic-debugging`, `/handoff` |
+| **PM/Demo** | `/to-tickets`, `verification-before-completion`, `/handoff` |
