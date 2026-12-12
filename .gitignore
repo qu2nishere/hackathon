@@ -42,3 +42,7 @@ training/outputs/
 *.joblib
 *.safetensors
 *.bin
+
+# Local personal folder
+qkhoa/
+
